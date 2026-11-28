@@ -74,7 +74,7 @@ int main() {
         # production drain, not a duplicated Python implementation.
         harness = r'''
 #include "elf_supervision.h"
-static void tree(int depth, int ready) {
+[[noreturn]] static void tree(int depth, int ready) {
     alarm(10);
     signal(SIGTERM, SIG_IGN);
     if (depth == 0) {
