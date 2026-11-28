@@ -9,6 +9,8 @@ import { OllamaApi } from './OllamaApi';
 import { ModelStorageService } from './ModelStorageService';
 import fs from '@ohos.file.fs';
 import certManager from '@ohos.security.certManager';
+import { InferenceAdmission } from './InferenceAdmission';
+import { ProcessPowerPolicy } from './ProcessPowerPolicy';
 
 export class AppRuntime {
   static context: common.UIAbilityContext;
@@ -78,6 +80,7 @@ export class AppRuntime {
   }
   static async initialize(context: common.UIAbilityContext): Promise<void> {
     AppRuntime.context = context;
+    await ProcessPowerPolicy.request();
     await ModelStorageService.restore(context);
     AppRuntime.prepareSystemCaDirectory();
     AppRuntime.webBridgeScript = new util.TextDecoder().decodeToString(
@@ -107,7 +110,9 @@ export class AppRuntime {
   static appPort(): number { return AppRuntime.port === 11435 ? 11437 : 11435; }
   private static async startServices(): Promise<void> {
     AppRuntime.desired = true;
+    InferenceAdmission.setAccepting(true);
     AppStorage.setOrCreate('serviceStatus', 'starting');
+    await ProcessPowerPolicy.request();
     try {
       if (!AppRuntime.task) {
         const agent = await wantAgent.getWantAgent({
@@ -151,6 +156,7 @@ export class AppRuntime {
   }
   static async stop(): Promise<void> {
     AppRuntime.desired = false;
+    InferenceAdmission.setAccepting(false);
     if (AppRuntime.starting) { try { await AppRuntime.starting; } catch (_) {} }
     const appResult = bridge.appStop(AppRuntime.context.filesDir);
     if (appResult.startsWith('error:')) throw new Error(appResult);

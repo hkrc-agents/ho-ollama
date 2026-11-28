@@ -7,9 +7,15 @@ sdk_native="${HARMONY_NATIVE_SDK:?Set HARMONY_NATIVE_SDK to the native SDK direc
 go_bin="${PICO_GO:-go}"
 test -f "$source_dir/manifest/copy_policy_harmony.go"
 cd "$source_dir"
-export GOOS=linux GOARCH=amd64 CGO_ENABLED=1 GOTOOLCHAIN=local
-export CC="$sdk_native/llvm/bin/clang --target=x86_64-linux-ohos --sysroot=$sdk_native/sysroot"
-export CXX="$sdk_native/llvm/bin/clang++ --target=x86_64-linux-ohos --sysroot=$sdk_native/sysroot"
+target_arch="${HARMONY_GOARCH:-amd64}"
+case "$target_arch" in
+  amd64) target_triple=x86_64-linux-ohos ;;
+  arm64) target_triple=aarch64-linux-ohos ;;
+  *) echo "Unsupported HarmonyOS Go architecture" >&2; exit 2 ;;
+esac
+export GOOS=linux GOARCH="$target_arch" CGO_ENABLED=1 GOTOOLCHAIN=local
+export CC="$sdk_native/llvm/bin/clang --target=$target_triple --sysroot=$sdk_native/sysroot"
+export CXX="$sdk_native/llvm/bin/clang++ --target=$target_triple --sysroot=$sdk_native/sysroot"
 # Experimental Linux Go runtime + OHOS C bindings, not a native GOOS port.
 # Prefer the target libc resolver without requiring a diagnostic GODEBUG setting.
 # Keep upstream net unchanged; CGO_ENABLED=1 is required above.

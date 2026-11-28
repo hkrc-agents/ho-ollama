@@ -291,7 +291,7 @@ int Spawn(const std::string &dir, const std::string &models, int port,
         if (v.rfind("OLLAMA_HOST=", 0) && v.rfind("OLLAMA_MODELS=", 0) &&
             v.rfind("OLLAMA_NUM_PARALLEL=", 0) && v.rfind("OLLAMA_CONTEXT_LENGTH=", 0) &&
             v.rfind("OLLAMA_MAX_LOADED_MODELS=", 0) && v.rfind("LD_LIBRARY_PATH=", 0) &&
-            v.rfind("HOME=", 0) && v.rfind("PICO_PARENT_LIFELINE_FD=",0) && v.rfind("PICO_HAP_SESSION=",0)) vars.push_back(v);
+            v.rfind("HARMONY_INFERENCE_ADMISSION_DIR=", 0) && v.rfind("HOME=", 0) && v.rfind("PICO_PARENT_LIFELINE_FD=",0) && v.rfind("PICO_HAP_SESSION=",0)) vars.push_back(v);
     }
     vars.push_back("OLLAMA_HOST=127.0.0.1:" + std::to_string(port));
     vars.push_back("OLLAMA_MODELS=" + models);
@@ -300,6 +300,13 @@ int Spawn(const std::string &dir, const std::string &models, int port,
     vars.push_back("OLLAMA_MAX_LOADED_MODELS=1");
     vars.push_back("LD_LIBRARY_PATH="+std::string(appBinary).substr(0,std::string(appBinary).rfind("/bin/"))+"/lib");
     vars.push_back("HOME=" + dir);
+#ifdef __OHOS__
+    struct stat admission{};
+    const auto admission_dir = dir + "/inference-admission";
+    if (stat(admission_dir.c_str(), &admission) == 0 && S_ISDIR(admission.st_mode) && admission.st_uid == getuid()) {
+        vars.push_back("HARMONY_INFERENCE_ADMISSION_DIR=" + admission_dir);
+    }
+#endif
 #ifdef __OHOS__
     if (!tlsCaDirectory.empty()) vars.push_back("LLAMA_OHOS_CA_DIRECTORY=" + tlsCaDirectory);
 #endif
@@ -589,8 +596,43 @@ napi_value StoragePermissionAudit(napi_env env, napi_callback_info info) {
     return Result(env, "{\"available\":false,\"host_fixture\":true}");
 #endif
 }
+napi_value ProcessIdentityState(napi_env env, napi_callback_info info) {
+    size_t count = 2; napi_value args[2];
+    napi_get_cb_info(env, info, &count, args, nullptr, nullptr);
+    int32_t pid = 0; uint64_t expected = 0;
+    int32_t state = -1;
+    if (count == 2 && napi_get_value_int32(env, args[0], &pid) == napi_ok && pid > 1) {
+        size_t size = 0;
+        if (napi_get_value_string_utf8(env, args[1], nullptr, 0, &size) == napi_ok && size > 0 && size < 32) {
+            char ticks[32]{};
+            napi_get_value_string_utf8(env, args[1], ticks, sizeof(ticks), &size);
+            if (Unsigned(ticks, expected)) {
+                const int proc = open(("/proc/" + std::to_string(pid)).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+                if (proc < 0) {
+                    if (errno == ENOENT || errno == ESRCH) state = 0;
+                } else {
+                    struct stat identity{};
+                    std::string text; uint64_t actual = 0;
+                    if (fstat(proc, &identity) == 0 && identity.st_uid == getuid() && ReadProcFile(proc, "stat", text)) {
+                        if (ParseStartTicks(text, pid, actual)) state = actual == expected ? 1 : 0;
+                        else {
+                            const auto end = text.rfind(')');
+                            if (end != std::string::npos) {
+                                std::istringstream fields(text.substr(end + 1)); std::string status;
+                                if ((fields >> status) && (status == "Z" || status == "X")) state = 0;
+                            }
+                        }
+                    }
+                    close(proc);
+                }
+            }
+        }
+    }
+    napi_value result; napi_create_int32(env, state, &result); return result;
+}
 napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor props[] = {
+        {"processIdentityState", nullptr, ProcessIdentityState, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"status", nullptr, Status, nullptr, nullptr, nullptr, napi_default, nullptr},

@@ -16,7 +16,8 @@ for port-specific rules.
 3. Run `harmonyos/tools/build_runtime.py`, then `build_official_app.py`,
    `build_hap.py` and `package_full_hap.py` as documented. Use fresh output
    directories under the checkout's Git-ignored `build/` or `target/`. The full Go APP/HAP path is x86_64.
-   ARM64 uses the runtime builder's `--arch arm64 --native-only` path.
+   ARM64 native-only uses `--arch arm64 --native-only`. Experimental Go/HAP
+   candidates require the explicit flags in HARMONYOS.md and separate device qualification.
 4. Run `python3 -m unittest discover -s harmonyos/tests -v`. For the
    maintained executable route and the archived HAP-managed SO design, see
    [service launch designs](harmonyos/SERVICE_LAUNCH_DESIGNS.md).

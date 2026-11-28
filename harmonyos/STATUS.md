@@ -6,3 +6,11 @@ The ArkTS/NAPI SDK example supports explicit x86_64 and arm64 source/library inp
 
 Host regressions, compilation, device startup, model numerical correctness and retail signing are separate checks. Do not infer ARM64 model numerical or retail/lifecycle qualification from a successful build.
 Use the build and test commands in ../HARMONYOS.md. Keep generated results in an external output directory.
+
+An explicit experimental ARM64 Go application route is available through
+`--experimental-arm64-go` (runtime), `--experimental-arm64` (APP/packaging).
+The x86_64 default and ARM64 native-only guard remain unchanged. A signed
+isolation HAP has booted the freshly rebuilt ARM64 Go APP/core and matched
+native services on HPR-W72; binary hashes were verified in the actual HNP
+namespace. This does not qualify the com.pico.ollama provisioning profile or
+all application features. Power-policy inference qualification is separate.

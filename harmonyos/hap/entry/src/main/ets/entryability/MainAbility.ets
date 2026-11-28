@@ -1,6 +1,7 @@
 import { UIAbility, Want, AbilityConstant } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { InferenceAdmission } from '../services/InferenceAdmission';
 import { AppRuntime } from '../services/AppRuntime';
 import bridge from 'libollamabridge.so';
 import { exportAttachmentFixture } from '../services/PickerFixture';
@@ -10,33 +11,59 @@ import { LoginStartupService } from '../services/LoginStartupService';
 import { ModelStorageService } from '../services/ModelStorageService';
 import { BackgroundNotice } from '../services/BackgroundNotice';
 import BuildProfile from 'BuildProfile';
+import { ProcessPowerPolicy } from '../services/ProcessPowerPolicy';
 
 export default class MainAbility extends UIAbility {
   private initialWant: Want | undefined = undefined;
   private initialized: boolean = false;
+  private handledLaunches: string[] = [];
   private operations: Promise<void> = Promise.resolve();
   private stage: window.WindowStage | undefined = undefined;
   private quitting: boolean = false;
   private hiding: Promise<void> | undefined = undefined;
   private hidden: boolean = false;
+  private preparingInference: Promise<void> | undefined = undefined;
+  private forceInferenceRestore: boolean = false;
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    ProcessPowerPolicy.request();
     this.initialWant = want;
     AppStorage.setOrCreate('autoStartOllama', want.parameters?.['action'] !== 'stop');
   }
-  onForeground(): void { LoginStartupService.refresh(this.context); }
+  onForeground(): void {
+    LoginStartupService.refresh(this.context);
+    if (AppRuntime.task) ProcessPowerPolicy.request();
+  }
   onWindowStageCreate(stage: window.WindowStage): void {
     this.stage = stage;
+    InferenceAdmission.install(this.context, () => this.prepareInference());
+    stage.getMainWindowSync().on('windowStatusChange', (status: window.WindowStatusType) => {
+      if (status === window.WindowStatusType.MINIMIZE && InferenceAdmission.busy()) {
+        this.prepareInference(true).catch((error: Error) => hilog.warn(0, 'InferenceAdmission', '%{public}s', String(error)));
+      }
+    });
     AppRuntime.initialize(this.context).then(async () => {
       this.initialized = true;
       await stage.loadContent('pages/OfficialIndex');
       TrayService.watch(stage);
+      if (BuildProfile.DEBUG) {
+        stage.getMainWindowSync().on('windowEvent', (event: window.WindowEventType) => {
+          try {
+            const file = fs.openSync(this.context.filesDir + '/window-events.jsonl', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+            try { fs.writeSync(file.fd, JSON.stringify({ event, time: Date.now() }) + '\n'); }
+            finally { fs.closeSync(file); }
+          } catch (_) {}
+        });
+      }
       await TrayService.install(this.context);
       stage.on('windowStageClose', (): boolean => {
         if (this.quitting) return false;
         this.hideToTray('windowStageClose').catch(() => {});
         return true;
       });
-      if (this.initialWant) await this.dispatch(this.initialWant);
+      const initial = this.initialWant;
+      this.initialWant = undefined;
+      if (initial) await this.dispatch(initial);
     }).catch((error: Error) => { hilog.error(0, 'OllamaApp', 'init %{public}s', String(error)); });
   }
   async onPrepareToTerminateAsync(): Promise<boolean> {
@@ -44,17 +71,37 @@ export default class MainAbility extends UIAbility {
     try { await this.hideToTray('prepareToTerminate'); } catch (_) {}
     return true;
   }
+  private async prepareInference(force: boolean = false): Promise<void> {
+    if (force) this.forceInferenceRestore = true;
+    if (this.preparingInference) return this.preparingInference;
+    const operation = (async (): Promise<void> => {
+      if (this.quitting || !this.stage || !AppRuntime.task) throw new Error('Inference host unavailable');
+      await ProcessPowerPolicy.require();
+      if (this.hiding) await this.hiding;
+      if (this.hidden || this.forceInferenceRestore) {
+        this.forceInferenceRestore = false;
+        await TrayService.showPassive(this.stage, this.context);
+        this.hidden = false;
+        await BackgroundNotice.clear();
+        this.recordLifecycle('visible', 'inference');
+      }
+    })();
+    this.preparingInference = operation;
+    try { await operation; } finally { this.preparingInference = undefined; }
+  }
   private async hideToTray(reason: string): Promise<void> {
     if (this.quitting || this.hidden) return;
+    if (InferenceAdmission.busy()) { await this.prepareInference(true); return; }
     if (this.hiding) return this.hiding;
     const operation = (async (): Promise<void> => {
       try {
         if (!TrayService.installed || !AppRuntime.task) throw new Error('托盘或后台任务尚未就绪，窗口暂不关闭');
-        await BackgroundNotice.prepare(this.context);
+        await ProcessPowerPolicy.request();
         await this.context.hideAbility();
         this.hidden = true;
         this.recordLifecycle('hidden', reason);
-        await BackgroundNotice.publish(this.context);
+        // Notification delivery must not block later tray actions.
+        BackgroundNotice.publish(this.context);
       } catch (error) {
         this.recordLifecycle('hide-failed', String(error));
         hilog.error(0, 'OllamaTray', 'hide %{public}s', String(error));
@@ -86,7 +133,18 @@ export default class MainAbility extends UIAbility {
     } else { this.initialWant = want; }
   }
   private async dispatch(want: Want): Promise<void> {
+    // The system can replay the previous Want when showAbility restores the
+    // same instance. A new explicit launcher action always gets a new ID.
+    const launch = want.parameters?.['hostLaunchId'];
+    if (typeof launch === 'string' && launch.length <= 128) {
+      if (this.handledLaunches.includes(launch)) return;
+      this.handledLaunches.push(launch);
+      if (this.handledLaunches.length > 32) this.handledLaunches.shift();
+    }
     const action = want.parameters?.['action'];
+    // showAbility may redeliver a parameterless lifecycle Want. Do not let
+    // that replay turn a passive restore into an explicit, focusable Open.
+    if (action === undefined && AppStorage.get<boolean>('passiveInferenceWindow') === true) return;
     // External debug Wants must not turn a release application into a test
     // command runner or expose fixture/export/permission-audit UI routes.
     // Normal UI calls, public inference APIs and tray actions are unchanged.
@@ -98,6 +156,38 @@ export default class MainAbility extends UIAbility {
     if (typeof action === 'string' && action.startsWith('tray-')) await this.trayAction(action.substring(5));
     else if (action === 'start') await AppRuntime.start();
     else if (action === 'stop') await AppRuntime.stop();
+    else if (action === 'diagnostic-power-minimize' && this.stage) {
+      if (want.parameters?.['powerMode'] === 2) await ProcessPowerPolicy.release();
+      else await ProcessPowerPolicy.request();
+      await this.stage.getMainWindowSync().minimize();
+      this.recordLifecycle('hidden', 'diagnostic-minimize');
+    }
+    else if (action === 'diagnostic-power-tray') {
+      await this.hideToTray('diagnostic-tray');
+      if (want.parameters?.['powerMode'] === 2) await ProcessPowerPolicy.release();
+      if (want.parameters?.['recover'] === true) {
+        setTimeout(() => { ProcessPowerPolicy.request(); }, 30000);
+      }
+    }
+    else if (action === 'diagnostic-passive-restore') {
+      const requestId = want.parameters?.['requestId'];
+      if (typeof requestId !== 'string' || requestId.length === 0) return;
+      if (AppStorage.get<string>('passiveRestoreRequestId') === requestId) return;
+      AppStorage.setOrCreate('passiveRestoreRequestId', requestId);
+      AppStorage.setOrCreate('passiveInferenceWindow', true);
+      await this.hideToTray('diagnostic-passive-wait');
+      setTimeout(() => {
+        if (!this.stage || this.quitting) return;
+        this.recordLifecycle('restoring', 'diagnostic-passive-timer');
+        TrayService.showPassive(this.stage, this.context).then(async () => {
+          this.hidden = false;
+          await BackgroundNotice.clear();
+          this.recordLifecycle('visible', 'diagnostic-passive-restore');
+        }).catch((error: Error) => this.recordLifecycle('restore-failed', String(error)));
+      }, 30000);
+    }
+    else if (action === 'diagnostic-power-default') await ProcessPowerPolicy.release();
+    else if (action === 'diagnostic-power-request') await ProcessPowerPolicy.request();
     else if (action === 'diagnostic-app-crash') {
       const result = bridge.appDebugCrash(this.context.filesDir);
       hilog.info(0, 'OllamaApp', '%{public}s', result);

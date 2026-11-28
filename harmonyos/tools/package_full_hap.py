@@ -29,11 +29,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for key in ['native', 'build-record', 'runtime', 'sdk', 'java', 'out']:
         p.add_argument('--' + key, type=Path, required=True)
+    p.add_argument('--experimental-arm64', action='store_true')
+    p.add_argument('--diagnostic-bundle', action='store_true',
+                   help='Package the explicitly signed com.hkrc.deviceprobe isolation variant')
     a = p.parse_args()
     record = json.loads(a.build_record.read_text())
     identity = json.loads((a.runtime / 'official-app-identity.json').read_text())
-    if identity.get('base_identity', {}).get('arch') != 'x86_64':
-        raise ValueError('The full HAP route currently supports x86_64 only')
+    arch = identity.get('base_identity', {}).get('arch')
+    if arch != 'x86_64' and not (arch == 'arm64' and a.experimental_arm64):
+        raise ValueError('ARM64 HAP packaging requires --experimental-arm64')
     if record.get('build_exit') != 0 or record.get('inputs_unchanged') is not True:
         raise ValueError('Successful unchanged-source HAP build required')
     if record['unsigned_hap_sha256'] != sha(a.native.read_bytes()):
@@ -47,7 +51,7 @@ def main():
     if any(n.endswith('.hnp') for n in native):
         raise ValueError('Expected a clean SDK HAP without a prepackaged runtime')
     module = json.loads(native['module.json'])
-    if module['app']['bundleName'] != 'com.pico.ollama' or module['module']['hnpPackages'] != [{'package': 'ollama.hnp', 'type': 'public'}]:
+    if module['app']['bundleName'] != ('com.hkrc.deviceprobe' if a.diagnostic_bundle else 'com.pico.ollama') or module['module']['hnpPackages'] != [{'package': 'ollama.hnp', 'type': 'public'}]:
         raise ValueError('Unexpected HAP runtime contract')
     check_shutdown_contract(native, identity)
     check_elf_native_identity(native, record)
@@ -71,7 +75,7 @@ def main():
         for name, digest in files.items():
             if sha(z.read(prefix + name)) != digest:
                 raise ValueError('Packed payload changed: ' + name)
-    hnp_name = 'hnp/x86_64/ollama.hnp'
+    hnp_name = 'hnp/'+('arm64-v8a' if arch == 'arm64' else 'x86_64')+'/ollama.hnp'
     target = stage / hnp_name
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(hnps[0], target)
@@ -87,6 +91,7 @@ def main():
     if set(after) != set(native) | {hnp_name} or any(after[n] != data for n, data in native.items()) or after[hnp_name] != target.read_bytes():
         raise ValueError('Packaged HAP changed SDK content')
     (a.out/'identity.json').write_text(json.dumps({'hap_sha256': sha((a.out/'ollama.hap').read_bytes()), 'runtime_files': files,
+        'arch': arch, 'bundle': module['app']['bundleName'],
         'signed': False, 'device_qualified': False, 'scope': 'Fresh CPU runtime packaging; no NPU integration'}, indent=2) + '\n')
     print(a.out/'ollama.hap')
 

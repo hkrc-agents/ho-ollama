@@ -12,3 +12,5 @@ export const appShutdownStatus: (filesDir: string) => string;
 export const appDebugCrash: (filesDir: string) => string;
 // Diagnostic only; ArkTS passes the URI from its own system picker record.
 export const storagePermissionAudit: (uri: string) => string;
+
+export const processIdentityState: (pid: number, startTicks: string) => number;

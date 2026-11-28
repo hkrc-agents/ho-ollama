@@ -4,6 +4,7 @@
     "deliveryWithInstall": true, "installationFree": false, "pages": "$profile:main_pages",
     "hnpPackages": [{"package": "ollama.hnp", "type": "public"}],
     "requestPermissions": [
+      {"name": "ohos.permission.BACKGROUND_MANAGER_POWER_SAVE_MODE"},
       {"name": "ohos.permission.INTERNET"},
       {"name": "ohos.permission.KEEP_BACKGROUND_RUNNING"},
       {"name": "ohos.permission.PREPARE_APP_TERMINATE"},

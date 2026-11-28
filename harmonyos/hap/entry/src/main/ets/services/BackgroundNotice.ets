@@ -6,20 +6,10 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 // from the long-running task and never make service availability depend on it.
 export class BackgroundNotice {
   private static readonly id: number = 21021;
-  private static asked: boolean = false;
   private static published: boolean = false;
 
-  static async prepare(context: common.UIAbilityContext): Promise<void> {
-    try {
-      if (await notificationManager.isNotificationEnabled() || BackgroundNotice.asked) return;
-      BackgroundNotice.asked = true;
-      // Request while the main window is still visible, not after hideAbility.
-      await notificationManager.requestEnableNotification(context);
-    } catch (error) {
-      hilog.warn(0, 'OllamaTray', 'notification authorization %{public}s', String(error));
-    }
-  }
-
+  // Never open notification authorization while hiding/restoring a window.
+  // Users can enable optional notifications through the explicit settings UI.
   static async publish(context: common.UIAbilityContext): Promise<void> {
     try {
       if (!await notificationManager.isNotificationEnabled()) return;

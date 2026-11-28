@@ -18,11 +18,11 @@ RUNNER = LOCK['runner']['commit']
 LIBRESSL_ARCHIVE_SHA256 = 'edf01aee24c65d69e6a9efcb9d44bcda682ff9d4f3bbbd95e794e1dfa90847b5'
 
 
-def native_target(arch, native_only):
+def native_target(arch, native_only, experimental_arm64_go=False):
     if arch not in ('x86_64', 'arm64'):
         raise ValueError('unsupported OHOS native architecture')
-    if arch != 'x86_64' and not native_only:
-        raise ValueError('ARM64 native probe requires --native-only; Go/HAP qualification is separate')
+    if arch != 'x86_64' and not native_only and not experimental_arm64_go:
+        raise ValueError('ARM64 Go requires --experimental-arm64-go; otherwise use --native-only')
     return {'arch': arch, 'triple': 'aarch64-linux-ohos' if arch == 'arm64' else 'x86_64-linux-ohos',
             'cmake_abi': 'arm64-v8a' if arch == 'arm64' else 'x86_64'}
 
@@ -79,8 +79,10 @@ def main():
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--native-only', action='store_true')
+    parser.add_argument('--experimental-arm64-go', action='store_true',
+                        help='Build an ARM64 Go candidate; device qualification is still required')
     parser.add_argument('--arch', choices=['x86_64', 'arm64'], default='x86_64',
-                        help='ARM64 is compile-only and requires --native-only; never deploys')
+                        help='ARM64 Go/HAP requires the separate experimental flag and device qualification')
     parser.add_argument('--tls', action='store_true',
                         help='Candidate only: build upstream LibreSSL-backed HTTPS support')
     parser.add_argument('--router', action='store_true',
@@ -88,7 +90,7 @@ def main():
     parser.add_argument('--go', type=Path, help='Explicit host Go compiler for an isolated cache')
     options = parser.parse_args()
     try:
-        target = native_target(options.arch, options.native_only)
+        target = native_target(options.arch, options.native_only, options.experimental_arm64_go)
     except ValueError as error:
         parser.error(str(error))
     cache, out = options.cache.resolve(), options.out.resolve()
@@ -114,6 +116,11 @@ def main():
     for file in sorted((ollama / 'llama/compat').glob('*.patch')):
         patch(runner, file)
     patch(runner, affinity)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('prepare_inference_admission', options.llama_port.resolve()/'harmonyos/tools/prepare_inference_admission.py')
+    admission = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(admission)
+    admission.prepare(runner, options.llama_port.resolve()/'harmonyos')
     if options.tls:
         patch(runner, options.llama_port.resolve()/'harmonyos/http-ca-store.patch')
         shutil.copy2(options.llama_port.resolve()/'harmonyos/http_ca_store.h', runner/'common/ohos-http-ca-store.h')
@@ -161,7 +168,8 @@ def main():
                    build / 'vendor/hash/libvendor-hash.a']:
         shutil.copy2(source, sdk / 'lib' / source.name)
     if not options.native_only:
-        env = dict(os.environ, PICO_GO=str(options.go or cache / 'toolchains/go1.26/bin/go'), HARMONY_NATIVE_SDK=str(options.sdk))
+        env = dict(os.environ, PICO_GO=str(options.go or cache / 'toolchains/go1.26/bin/go'), HARMONY_NATIVE_SDK=str(options.sdk),
+                   HARMONY_GOARCH=('arm64' if options.arch == 'arm64' else 'amd64'))
         run('python3', ADAPTER / 'tools/prepare_official_app.py', '--source', ollama, '--evidence', out / 'app-preparation')
         run('bash', ADAPTER / 'tools/build_cli.sh',
             ollama, payload / 'bin/ollama', env=env)
@@ -177,7 +185,7 @@ def main():
         notices.mkdir(parents=True, exist_ok=True)
         shutil.copy2(build / '_deps/libressl-src/COPYING', notices / 'COPYING')
     identity = {'ollama_commit': OLLAMA, 'runner_commit': RUNNER,
-                'arch': target['arch'], 'go_runtime': None if options.native_only else 'linux/amd64 + OHOS cgo, harmonyos,netcgo',
+                'arch': target['arch'], 'go_runtime': None if options.native_only else 'linux/'+('arm64' if options.arch == 'arm64' else 'amd64')+' + OHOS cgo, harmonyos,netcgo',
                 'runtime_qualified': False, 'product_qualified': False,
                 'platform_patches': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                      for p in (own_patch, affinity)},

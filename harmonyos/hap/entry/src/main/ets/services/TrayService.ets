@@ -8,6 +8,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 export class TrayService {
   static installed: boolean = false;
   private static maps: image.PixelMap[] = [];
+  private static passiveFocusable: boolean | undefined = undefined;
   private static status: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
   private static record(context: common.UIAbilityContext, status: string): void {
     const file = fs.openSync(context.filesDir + '/tray-status.json', fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
@@ -59,7 +60,31 @@ export class TrayService {
     TrayService.maps = [];
     TrayService.record(context, 'removed');
   }
+  // Experimental passive restore. Explicit tray Open still uses show().
+  // showAbility is required for a status-bar-attached hidden main window.
+  static async showPassive(stage: window.WindowStage, context: common.UIAbilityContext): Promise<void> {
+    const main = stage.getMainWindowSync();
+    const original = main.getWindowProperties().focusable;
+    const wasPassive = AppStorage.get<boolean>('passiveInferenceWindow') === true;
+    AppStorage.setOrCreate('passiveInferenceWindow', true);
+    try {
+      await main.setWindowFocusable(false);
+      await context.showAbility();
+      if (TrayService.status === window.WindowStatusType.MINIMIZE) await main.restore();
+      if (TrayService.passiveFocusable === undefined) TrayService.passiveFocusable = original;
+      // Remain nonfocusable until the user explicitly opens the tray window.
+    } catch (error) {
+      AppStorage.setOrCreate('passiveInferenceWindow', wasPassive);
+      await main.setWindowFocusable(original);
+      throw new Error(String(error));
+    }
+  }
   static async show(stage: window.WindowStage, context: common.UIAbilityContext): Promise<void> {
+    AppStorage.setOrCreate('passiveInferenceWindow', false);
+    if (TrayService.passiveFocusable !== undefined) {
+      await stage.getMainWindowSync().setWindowFocusable(TrayService.passiveFocusable);
+      TrayService.passiveFocusable = undefined;
+    }
     await context.showAbility();
     if (TrayService.status === window.WindowStatusType.MINIMIZE) await stage.getMainWindowSync().restore();
     await stage.getMainWindowSync().show();

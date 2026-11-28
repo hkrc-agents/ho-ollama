@@ -18,6 +18,8 @@ def main():
     parser.add_argument('--runtime-payload', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--skip-npm-ci', action='store_true')
+    parser.add_argument('--experimental-arm64', action='store_true',
+                        help='Build an unqualified ARM64 application candidate')
     parser.add_argument('--preserve-cli', action='store_true',
                         help='Keep the hash-verified base CLI for an APP-only candidate')
     parser.add_argument('--base-app-identity', type=Path,
@@ -47,10 +49,11 @@ def build(args, source, output, payload):
             'path': str(base_identity_path.resolve()),
             'sha256': hashlib.sha256(base_identity_path.read_bytes()).hexdigest()})
     pins = json.loads((ADAPTER/'upstream-lock.json').read_text())
+    arch = base_identity.get('arch')
     if (base_identity.get('ollama_commit') != pins['ollama']['commit'] or
         base_identity.get('runner_commit') != pins['runner']['commit'] or
-        base_identity.get('arch') != 'x86_64'):
-        raise SystemExit('Base runtime identity does not match the pinned emulator target')
+        (arch != 'x86_64' and not (arch == 'arm64' and args.experimental_arm64))):
+        raise SystemExit('Base runtime identity does not match the pinned or explicitly enabled target')
     for name, digest in base_identity['files'].items():
         path = payload/name
         if not path.is_relative_to(payload) or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
@@ -85,9 +88,10 @@ def build(args, source, output, payload):
     adaptation_path.write_text(json.dumps(adaptation, indent=2)+'\n')
     sdk = Path(os.environ['HARMONY_NATIVE_SDK'])
     go = Path(os.environ.get('PICO_GO', 'go'))
-    env = dict(os.environ, GOOS='linux', GOARCH='amd64', CGO_ENABLED='1', GOTOOLCHAIN='local',
-               CC=f'{sdk}/llvm/bin/clang --target=x86_64-linux-ohos --sysroot={sdk}/sysroot',
-               CXX=f'{sdk}/llvm/bin/clang++ --target=x86_64-linux-ohos --sysroot={sdk}/sysroot')
+    triple = 'aarch64-linux-ohos' if arch == 'arm64' else 'x86_64-linux-ohos'
+    env = dict(os.environ, GOOS='linux', GOARCH=('arm64' if arch == 'arm64' else 'amd64'), CGO_ENABLED='1', GOTOOLCHAIN='local',
+               CC=f'{sdk}/llvm/bin/clang --target={triple} --sysroot={sdk}/sysroot',
+               CXX=f'{sdk}/llvm/bin/clang++ --target={triple} --sysroot={sdk}/sysroot')
     # Normally rebuild both. An APP-only candidate explicitly retains the
     # verified CLI, so it must remain compatible with that onboarding contract.
     run([go, 'build', '-tags=harmonyos,netcgo', '-o', runs/'ollama-app', './app/cmd/harmony'], env=env, log='go-app.log')
@@ -100,11 +104,11 @@ def build(args, source, output, payload):
             continue
         shutil.copy2(runs/name, target/'bin'/name)
     launcher_source = ADAPTER/'service_launcher.c'
-    run([sdk/'llvm/bin/clang', '--target=x86_64-linux-ohos23', '--sysroot='+str(sdk/'sysroot'),
+    run([sdk/'llvm/bin/clang', '--target='+triple+'23', '--sysroot='+str(sdk/'sysroot'),
          '-O2', '-Wall', '-Wextra', '-Werror', '-fPIE', '-pie', launcher_source,
          '-o', target/'bin/pico-service-launcher'], log='service-launcher.log')
     storage_probe_source = ADAPTER/'storage_probe.c'
-    run([sdk/'llvm/bin/clang', '--target=x86_64-linux-ohos23', '--sysroot='+str(sdk/'sysroot'),
+    run([sdk/'llvm/bin/clang', '--target='+triple+'23', '--sysroot='+str(sdk/'sysroot'),
          '-O2', '-Wall', '-Wextra', '-Werror', '-fPIE', '-pie', storage_probe_source,
          '-o', target/'bin/pico-storage-probe'], log='storage-probe.log')
     files = {str(p.relative_to(target)): hashlib.sha256(p.read_bytes()).hexdigest()

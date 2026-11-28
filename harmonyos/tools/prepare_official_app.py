@@ -56,6 +56,15 @@ def main():
     source = args.source.resolve()
     if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip() != PIN and subprocess.run(["git", "merge-base", "--is-ancestor", PIN, "HEAD"], cwd=source, capture_output=True).returncode != 0:
         raise SystemExit("Refusing unpinned upstream source")
+    for name in ('inference_admission_harmony.go', 'inference_admission_default.go'):
+        shutil.copyfile(ADAPTER.parent/'server'/name, source/'server'/name)
+    shutil.copytree(ADAPTER/'go/admission', source/'harmonyos/go/admission', dirs_exist_ok=True)
+    routes=source/'server/routes.go'
+    routing=routes.read_text()
+    if 'harmonyInferenceAdmission(),' not in routing:
+        anchor='\t\tallowedHostsMiddleware(s.addr),'
+        if routing.count(anchor)!=1:raise SystemExit('Unknown core middleware chain')
+        routes.write_text(routing.replace(anchor,anchor+'\n\t\tharmonyInferenceAdmission(),'))
     think_evidence = prepare_think_false(source)
     # The final correction changes lines also used by historical reverse
     # checks. Remove only our exact correction before replaying that chain.
@@ -222,6 +231,9 @@ def main():
     diff = subprocess.check_output(["git", "diff", "--binary"], cwd=source)
     (args.evidence/"upstream-tracked.patch").write_bytes(diff)
     (args.evidence/"source-adaptation.json").write_text(json.dumps({
+        "inference_admission_files": {str(p.relative_to(source)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in [source/'server/inference_admission_harmony.go', source/'server/inference_admission_default.go',
+                      *sorted((source/'harmonyos/go/admission').glob('*.go'))]},
         "commit": PIN, "downstream_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(), "build_tag_files": sorted(changed),
         **think_evidence,
         "test_fixture_patch_sha256": fixture_patch_sha,

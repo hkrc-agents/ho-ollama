@@ -2141,6 +2141,7 @@ func (s *Server) GenerateRoutes() (http.Handler, error) {
 	r.Use(
 		cors.New(corsConfig),
 		allowedHostsMiddleware(s.addr),
+		harmonyInferenceAdmission(),
 	)
 
 	// General
