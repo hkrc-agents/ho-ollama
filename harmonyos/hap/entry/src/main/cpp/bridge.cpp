@@ -295,9 +295,9 @@ int Spawn(const std::string &dir, const std::string &models, int port,
     }
     vars.push_back("OLLAMA_HOST=127.0.0.1:" + std::to_string(port));
     vars.push_back("OLLAMA_MODELS=" + models);
-    vars.push_back("OLLAMA_NUM_PARALLEL=1");
+    vars.push_back("OLLAMA_NUM_PARALLEL=2");
     vars.push_back("OLLAMA_CONTEXT_LENGTH=1024");
-    vars.push_back("OLLAMA_MAX_LOADED_MODELS=1");
+    vars.push_back("OLLAMA_MAX_LOADED_MODELS=2");
     vars.push_back("LD_LIBRARY_PATH="+std::string(appBinary).substr(0,std::string(appBinary).rfind("/bin/"))+"/lib");
     vars.push_back("HOME=" + dir);
 #ifdef __OHOS__

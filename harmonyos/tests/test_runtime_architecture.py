@@ -5,6 +5,7 @@ import unittest
 
 path = Path(__file__).resolve().parents[1] / 'tools/build_runtime.py'
 spec = importlib.util.spec_from_file_location('runtime_architecture', path)
+assert spec is not None and spec.loader is not None
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
@@ -22,3 +23,23 @@ class ArchitectureSelection(unittest.TestCase):
     def test_unknown_architecture_is_rejected_even_with_override(self):
         with self.assertRaises(ValueError):
             module.native_target('other', False, True)
+
+
+class CpuPolicyProvenance(unittest.TestCase):
+    def test_adapter_and_prepared_changes_invalidate_identity(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            port, runner = root / 'port', root / 'runner'
+            files = {port: ['harmonyos/cpu-policy.patch', 'harmonyos/tools/prepare_cpu_policy.py', 'ggml/src/ggml-cpu/harmony-policy.h'], runner: ['ggml/src/ggml-cpu/harmony-policy.h', 'ggml/src/ggml-cpu/ggml-cpu.c', 'ggml/src/ggml-cpu/repack.cpp', 'src/llama-context.cpp']}
+            for folder, names in files.items():
+                for file in names:
+                    target = folder / file
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text('fixture')
+            before = module.cpu_policy_inputs(runner, port)
+            (port / 'harmonyos/cpu-policy.patch').write_text('changed adapter')
+            self.assertNotEqual(before, module.cpu_policy_inputs(runner, port))
+            before = module.cpu_policy_inputs(runner, port)
+            (runner / 'src/llama-context.cpp').write_text('changed prepared source')
+            self.assertNotEqual(before, module.cpu_policy_inputs(runner, port))

@@ -432,6 +432,7 @@ func startLlamaServer(launch llamaServerLaunchConfig, out io.Writer) (cmd *exec.
 	}
 	cmd.SysProcAttr = LlamaServerSysProcAttr
 	SetupLlamaServerCommandEnv(cmd, exe, launch.gpuLibs, launch.extraEnvsForStart())
+	configureThreadBudget(cmd, port)
 
 	slog.Info("starting llama-server", "cmd", cmd)
 	slog.Debug("subprocess", "", filteredEnv(cmd.Env))
@@ -1628,6 +1629,7 @@ func (s *llamaServerRunner) Completion(ctx context.Context, req CompletionReques
 		req.Options = &opts
 	}
 
+	defer beginThreadBudget(s.port)()
 	if err := s.sem.Acquire(ctx, 1); err != nil {
 		if errors.Is(err, context.Canceled) {
 			slog.Info("aborting completion request due to client closing the connection")
@@ -1996,6 +1998,7 @@ func (s *llamaServerRunner) Chat(ctx context.Context, req ChatRequest, fn func(C
 		req.Options = &opts
 	}
 
+	defer beginThreadBudget(s.port)()
 	if err := s.sem.Acquire(ctx, 1); err != nil {
 		if errors.Is(err, context.Canceled) {
 			slog.Info("aborting chat request due to client closing the connection")
@@ -2443,6 +2446,7 @@ func llamaServerChatResponseFormat(format json.RawMessage) (map[string]any, erro
 }
 
 func (s *llamaServerRunner) Embedding(ctx context.Context, input string) ([]float32, int, error) {
+	defer beginThreadBudget(s.port)()
 	if err := s.sem.Acquire(ctx, 1); err != nil {
 		return nil, 0, err
 	}

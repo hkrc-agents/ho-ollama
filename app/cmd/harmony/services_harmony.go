@@ -409,12 +409,14 @@ func validateServerConfig(c serverConfig, executable string) error {
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return errors.New("model must be a regular GGUF file")
+	if err != nil || (!st.IsDir() && !st.Mode().IsRegular()) {
+		return errors.New("model must be a regular GGUF file or a model directory")
 	}
 	var magic [4]byte
-	if _, err = io.ReadFull(f, magic[:]); err != nil || string(magic[:]) != "GGUF" {
-		return errors.New("invalid GGUF header")
+	if !st.IsDir() {
+		if _, err = io.ReadFull(f, magic[:]); err != nil || string(magic[:]) != "GGUF" {
+			return errors.New("invalid GGUF header")
+		}
 	}
 	if st, err = os.Stat(executable); err != nil || !st.Mode().IsRegular() || st.Mode()&0111 == 0 {
 		return errors.New("installed llama-server unavailable")
@@ -549,8 +551,15 @@ func (s *harmonyServer) startLocked(ctx context.Context, c serverConfig) error {
 		return err
 	}
 	launcher := filepath.Join(filepath.Dir(s.executable), "..", "..", "bin", "pico-service-launcher")
-	cmd := exec.Command(launcher, strconv.Itoa(c.MemoryMiB), s.executable, "--model", c.Model, "--host", "127.0.0.1", "--port", strconv.Itoa(c.Port),
-		"--ctx-size", strconv.Itoa(c.Context), "--parallel", "1", "--threads", strconv.Itoa(c.Threads), "--n-gpu-layers", "0")
+	args := []string{strconv.Itoa(c.MemoryMiB), s.executable, "--host", "127.0.0.1", "--port", strconv.Itoa(c.Port),
+		"--ctx-size", strconv.Itoa(c.Context), "--threads", strconv.Itoa(c.Threads), "--n-gpu-layers", "0"}
+	if info, statErr := os.Stat(c.Model); statErr == nil && info.IsDir() {
+		args = append(args, "--models-dir", c.Model, "--models-max", "2", "--parallel", "2")
+	} else {
+		args = append(args, "--model", c.Model, "--parallel", "2")
+	}
+	cmd := exec.Command(launcher, args...)
+	cmd.Env = append(os.Environ(), "TMPDIR="+s.directory)
 	receipt := &serverBindReceipt{executable: s.executable, port: c.Port, pid: func() int {
 		if cmd.Process == nil {
 			return -1

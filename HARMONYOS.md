@@ -218,3 +218,5 @@ The main Ability retains a bounded history so restoring the same Ability cannot
 replay an earlier explicit Open and regain focus. A parameterless lifecycle Want
 is also ignored while passive inference owns the window. A new launcher or tray
 Open remains an explicit focusable action. Host tests cover both replay forms.
+
+The pinned CPU runner receives the maintained optional resource-aware scheduling adapter from ho-llama.cpp. Set `GGML_HARMONY_SCHED=balanced` or `adaptive` before native inference startup when qualifying a candidate; unset preserves the existing default. See the sibling [CPU scheduling contract](https://github.com/hkrc-agents/ho-llama.cpp/blob/harmonyos/harmonyos/CPU_SCHEDULING.md). The policy does not grant foreground resources, replace Task Keeping or automatically bind fixed core IDs.

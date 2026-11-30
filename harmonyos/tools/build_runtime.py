@@ -68,6 +68,14 @@ def materialize_source(objects, commit, destination):
     return destination
 
 
+def cpu_policy_inputs(runner, port):
+    adapter = port / 'harmonyos'
+    inputs = [adapter / 'cpu-policy.patch', adapter / 'tools/prepare_cpu_policy.py', port / 'ggml/src/ggml-cpu/harmony-policy.h']
+    prepared = [runner / name for name in ('ggml/src/ggml-cpu/harmony-policy.h', 'ggml/src/ggml-cpu/ggml-cpu.c', 'ggml/src/ggml-cpu/repack.cpp', 'src/llama-context.cpp')]
+    return {'adapter': {str(p.relative_to(port)): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs},
+            'prepared': {str(p.relative_to(runner)): hashlib.sha256(p.read_bytes()).hexdigest() for p in prepared}}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--cache', type=Path, default=ROOT / 'build/cache')
@@ -117,7 +125,18 @@ def main():
         patch(runner, file)
     patch(runner, affinity)
     import importlib.util
+    policy_spec = importlib.util.spec_from_file_location('prepare_cpu_policy', options.llama_port.resolve()/'harmonyos/tools/prepare_cpu_policy.py')
+    if policy_spec is None or policy_spec.loader is None:
+        raise RuntimeError('CPU policy adapter unavailable')
+    policy = importlib.util.module_from_spec(policy_spec)
+    policy_spec.loader.exec_module(policy)
+    policy.prepare(runner, options.llama_port.resolve()/'harmonyos')
+    policy_inputs = cpu_policy_inputs(runner, options.llama_port.resolve())
+    (out / 'cpu-policy-inputs.json').write_text(json.dumps(policy_inputs, indent=2) + '\n')
+    import importlib.util
     spec = importlib.util.spec_from_file_location('prepare_inference_admission', options.llama_port.resolve()/'harmonyos/tools/prepare_inference_admission.py')
+    if spec is None or spec.loader is None:
+        raise RuntimeError('Inference admission adapter unavailable')
     admission = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(admission)
     admission.prepare(runner, options.llama_port.resolve()/'harmonyos')
@@ -184,7 +203,9 @@ def main():
         notices = payload / 'licenses/LibreSSL'
         notices.mkdir(parents=True, exist_ok=True)
         shutil.copy2(build / '_deps/libressl-src/COPYING', notices / 'COPYING')
-    identity = {'ollama_commit': OLLAMA, 'runner_commit': RUNNER,
+    if cpu_policy_inputs(runner, options.llama_port.resolve()) != policy_inputs:
+        raise RuntimeError('CPU policy source changed during compilation; candidate rejected')
+    identity = {'ollama_commit': OLLAMA, 'runner_commit': RUNNER, 'cpu_policy': policy_inputs,
                 'arch': target['arch'], 'go_runtime': None if options.native_only else 'linux/'+('arm64' if options.arch == 'arm64' else 'amd64')+' + OHOS cgo, harmonyos,netcgo',
                 'runtime_qualified': False, 'product_qualified': False,
                 'platform_patches': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
