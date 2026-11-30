@@ -220,3 +220,14 @@ is also ignored while passive inference owns the window. A new launcher or tray
 Open remains an explicit focusable action. Host tests cover both replay forms.
 
 The pinned CPU runner receives the maintained optional resource-aware scheduling adapter from ho-llama.cpp. Set `GGML_HARMONY_SCHED=balanced` or `adaptive` before native inference startup when qualifying a candidate; unset preserves the existing default. See the sibling [CPU scheduling contract](https://github.com/hkrc-agents/ho-llama.cpp/blob/harmonyos/harmonyos/CPU_SCHEDULING.md). The policy does not grant foreground resources, replace Task Keeping or automatically bind fixed core IDs.
+
+For the ARM64 runtime, KleidiAI is built in for BF16 projections. GGML checks the device BF16 capability before enabling it. Set `GGML_KLEIDIAI_BF16=0` before starting the service to use the GGML BF16 control, or build with `--no-kleidiai` to omit the library. Other weight types retain their GGML paths. OpenBLAS is disabled.
+
+| Weight format | HPR-W72 default | Why |
+|---|---|---|
+| Q4_0 and K-quants | GGML | The Q4_0 test found similar prefill and 17.7% lower decode throughput with KleidiAI. GGML already has interleaved weight layouts and Arm SIMD GEMV. The relative contribution of packing, kernel execution and threading has not been timed. K-quants require separate coverage. |
+| Q8_0 | GGML | KleidiAI improved prefill by 48.2% and reduced decode by 6.5%. I8MM handles more independent outputs in a batch. The current KleidiAI adapter also requantizes block scales to one scale per output channel at load time. GGML preserves the original block scales and has a dedicated SIMD GEMV. A mixed route needs accuracy, packing and memory validation. |
+| BF16 | KleidiAI when available | Native BF16 DOT and MMLA use FP32 accumulators and avoid the generic GGML path's operand expansion and scalar FP64 accumulation. The Qwen3.5-0.8B device A/B improved prefill 18.47× and decode 3.52×. |
+| FP16 | GGML | GGML already uses Arm FP16 SIMD multiply-accumulate in the dot product. The current KleidiAI FP16 dispatch needs SME2. The available Neon alternative has a different output type and has no same-model device comparison. |
+
+Keep GGML as the default for Q8_0. In the HPR-W72 inventory tool-call probe, KleidiAI per-channel requantization reduced request time from 1121 ms to 888 ms but lowered the probability of closing the JSON at the required position from 38.44% to 16.58%. Segmenting KleidiAI at K32 moved the distribution closer to GGML but raised request time to 4115 ms. The fused K32 prototype is still a projection-level experiment. Revisit the default after a candidate preserves the original weight scales and meets both end-to-end performance and tool-call quality goals.

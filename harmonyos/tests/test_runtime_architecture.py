@@ -11,6 +11,13 @@ spec.loader.exec_module(module)
 
 
 class ArchitectureSelection(unittest.TestCase):
+    def test_kleidiai_defaults_to_arm64_bf16_only(self):
+        self.assertEqual(module.cpu_library_flags('arm64'), [
+            '-DGGML_BLAS=OFF', '-DGGML_CPU_KLEIDIAI=ON', '-DGGML_OHOS_KLEIDIAI_BF16_ONLY=ON'])
+        for args in [('x86_64',), ('arm64', True)]:
+            self.assertEqual(module.cpu_library_flags(*args), [
+                '-DGGML_BLAS=OFF', '-DGGML_CPU_KLEIDIAI=OFF', '-DGGML_OHOS_KLEIDIAI_BF16_ONLY=OFF'])
+
     def test_existing_default_and_native_only(self):
         self.assertEqual(module.native_target('x86_64', False)['triple'], 'x86_64-linux-ohos')
         self.assertEqual(module.native_target('arm64', True)['cmake_abi'], 'arm64-v8a')

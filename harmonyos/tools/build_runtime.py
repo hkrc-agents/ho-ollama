@@ -76,6 +76,13 @@ def cpu_policy_inputs(runner, port):
             'prepared': {str(p.relative_to(runner)): hashlib.sha256(p.read_bytes()).hexdigest() for p in prepared}}
 
 
+def cpu_library_flags(arch, disable_kleidiai=False):
+    enabled = arch == 'arm64' and not disable_kleidiai
+    value = 'ON' if enabled else 'OFF'
+    return ['-DGGML_BLAS=OFF', '-DGGML_CPU_KLEIDIAI=' + value,
+            '-DGGML_OHOS_KLEIDIAI_BF16_ONLY=' + value]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--cache', type=Path, default=ROOT / 'build/cache')
@@ -95,6 +102,7 @@ def main():
                         help='Candidate only: build upstream LibreSSL-backed HTTPS support')
     parser.add_argument('--router', action='store_true',
                         help='Candidate only: enable upstream subprocess/router support')
+    parser.add_argument('--no-kleidiai', action='store_true', help='Build the GGML-only control')
     parser.add_argument('--go', type=Path, help='Explicit host Go compiler for an isolated cache')
     options = parser.parse_args()
     try:
@@ -124,6 +132,10 @@ def main():
     for file in sorted((ollama / 'llama/compat').glob('*.patch')):
         patch(runner, file)
     patch(runner, affinity)
+    kleidiai = options.arch == 'arm64' and not options.no_kleidiai
+    kleidiai_patch = ADAPTER / 'runner-kleidiai-bf16.patch'
+    if kleidiai:
+        patch(runner, kleidiai_patch)
     import importlib.util
     policy_spec = importlib.util.spec_from_file_location('prepare_cpu_policy', options.llama_port.resolve()/'harmonyos/tools/prepare_cpu_policy.py')
     if policy_spec is None or policy_spec.loader is None:
@@ -155,6 +167,7 @@ def main():
         f'-DCMAKE_TOOLCHAIN_FILE={options.sdk}/build/cmake/ohos.toolchain.cmake',
         '-DOHOS_ARCH='+target['cmake_abi'], '-DOHOS_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release',
         '-DBUILD_SHARED_LIBS=OFF', '-DGGML_OPENMP=OFF', '-DGGML_NATIVE=OFF',
+        *cpu_library_flags(options.arch, options.no_kleidiai),
         '-DGGML_AVX=OFF', '-DGGML_AVX2=OFF', '-DGGML_FMA=OFF', '-DGGML_F16C=OFF', '-DGGML_SSE42=OFF',
         '-DLLAMA_OPENSSL=OFF', '-DLLAMA_CURL=OFF',
         '-DLLAMA_BUILD_LIBRESSL='+('ON' if options.tls else 'OFF'),
@@ -186,6 +199,11 @@ def main():
     for source in [build / 'src/libllama.a', *(build / 'ggml/src').glob('libggml*.a'),
                    build / 'vendor/hash/libvendor-hash.a']:
         shutil.copy2(source, sdk / 'lib' / source.name)
+    if kleidiai:
+        shutil.copy2(build / '_deps/kleidiai-build/libkleidiai.a', sdk / 'lib/libkleidiai.a')
+        notices = payload / 'licenses/KleidiAI'
+        notices.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(build / '_deps/kleidiai-src/LICENSES', notices, dirs_exist_ok=True)
     if not options.native_only:
         env = dict(os.environ, PICO_GO=str(options.go or cache / 'toolchains/go1.26/bin/go'), HARMONY_NATIVE_SDK=str(options.sdk),
                    HARMONY_GOARCH=('arm64' if options.arch == 'arm64' else 'amd64'))
@@ -209,10 +227,11 @@ def main():
                 'arch': target['arch'], 'go_runtime': None if options.native_only else 'linux/'+('arm64' if options.arch == 'arm64' else 'amd64')+' + OHOS cgo, harmonyos,netcgo',
                 'runtime_qualified': False, 'product_qualified': False,
                 'platform_patches': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                                     for p in (own_patch, affinity)},
+                                     for p in (own_patch, affinity, *((kleidiai_patch,) if kleidiai else ()))},
                 'sdk_files': {str(p.relative_to(sdk)): hashlib.sha256(p.read_bytes()).hexdigest()
                               for p in sdk.rglob('*') if p.is_file()},
                 'features_requested': {'tls_libressl': options.tls, 'subprocess_router': options.router,
+                                       'kleidiai_bf16_only': kleidiai, 'blas': False,
 
                                        'ohos_ca_store':options.tls},
                 'tls_dependency_archive_sha256': LIBRESSL_ARCHIVE_SHA256 if options.tls else None,
