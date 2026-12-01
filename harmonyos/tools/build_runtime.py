@@ -70,8 +70,11 @@ def materialize_source(objects, commit, destination):
 
 def cpu_policy_inputs(runner, port):
     adapter = port / 'harmonyos'
-    inputs = [adapter / 'cpu-policy.patch', adapter / 'tools/prepare_cpu_policy.py', port / 'ggml/src/ggml-cpu/harmony-policy.h']
-    prepared = [runner / name for name in ('ggml/src/ggml-cpu/harmony-policy.h', 'ggml/src/ggml-cpu/ggml-cpu.c', 'ggml/src/ggml-cpu/repack.cpp', 'src/llama-context.cpp')]
+    headers = ['ggml/src/ggml-cpu/harmony-policy.h', 'ggml/src/ggml-cpu/harmony-q5.h']
+    inputs = [adapter / 'cpu-policy.patch', adapter / 'q5-i8mm.patch',
+              adapter / 'tools/prepare_cpu_policy.py', *(port / name for name in headers)]
+    prepared = [runner / name for name in [*headers, 'ggml/src/ggml-cpu/ggml-cpu.c',
+                                            'ggml/src/ggml-cpu/repack.cpp', 'src/llama-context.cpp']]
     return {'adapter': {str(p.relative_to(port)): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs},
             'prepared': {str(p.relative_to(runner)): hashlib.sha256(p.read_bytes()).hexdigest() for p in prepared}}
 

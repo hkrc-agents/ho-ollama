@@ -38,7 +38,7 @@ class CpuPolicyProvenance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             port, runner = root / 'port', root / 'runner'
-            files = {port: ['harmonyos/cpu-policy.patch', 'harmonyos/tools/prepare_cpu_policy.py', 'ggml/src/ggml-cpu/harmony-policy.h'], runner: ['ggml/src/ggml-cpu/harmony-policy.h', 'ggml/src/ggml-cpu/ggml-cpu.c', 'ggml/src/ggml-cpu/repack.cpp', 'src/llama-context.cpp']}
+            files = {port: ['harmonyos/cpu-policy.patch', 'harmonyos/q5-i8mm.patch', 'ggml/src/ggml-cpu/harmony-q5.h', 'harmonyos/tools/prepare_cpu_policy.py', 'ggml/src/ggml-cpu/harmony-policy.h'], runner: ['ggml/src/ggml-cpu/harmony-q5.h', 'ggml/src/ggml-cpu/harmony-policy.h', 'ggml/src/ggml-cpu/ggml-cpu.c', 'ggml/src/ggml-cpu/repack.cpp', 'src/llama-context.cpp']}
             for folder, names in files.items():
                 for file in names:
                     target = folder / file
@@ -48,7 +48,7 @@ class CpuPolicyProvenance(unittest.TestCase):
             (port / 'harmonyos/cpu-policy.patch').write_text('changed adapter')
             self.assertNotEqual(before, module.cpu_policy_inputs(runner, port))
             before = module.cpu_policy_inputs(runner, port)
-            (runner / 'src/llama-context.cpp').write_text('changed prepared source')
+            (runner / 'ggml/src/ggml-cpu/harmony-q5.h').write_text('changed prepared kernel')
             self.assertNotEqual(before, module.cpu_policy_inputs(runner, port))
 
 

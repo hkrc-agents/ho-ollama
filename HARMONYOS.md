@@ -234,6 +234,7 @@ For the ARM64 runtime, KleidiAI is built in for BF16 projections. GGML checks th
 | Weight format | HPR-W72 default | Why |
 |---|---|---|
 | Q4_0 and K-quants | GGML | The Q4_0 test found similar prefill and 17.7% lower decode throughput with KleidiAI. GGML already has interleaved weight layouts and Arm SIMD GEMV. The relative contribution of packing, kernel execution and threading has not been timed. K-quants require separate coverage. |
+| Q5_0, Q5_1, Q5_K | GGML | On I8MM-capable targets, eligible Q5_0/Q5_1 prefill chunks expand into registers. Q5_K already uses compact interleaved matrix kernels. Single-token decode keeps its compact weight path. Dispatch is per tensor, including mixed GGUFs. |
 | Q8_0 | GGML | KleidiAI improved prefill by 48.2% and reduced decode by 6.5%. I8MM handles more independent outputs in a batch. The current KleidiAI adapter also requantizes block scales to one scale per output channel at load time. GGML preserves the original block scales and has a dedicated SIMD GEMV. A mixed route needs accuracy, packing and memory validation. |
 | BF16 | KleidiAI when available | Native BF16 DOT and MMLA use FP32 accumulators and avoid the generic GGML path's operand expansion and scalar FP64 accumulation. The Qwen3.5-0.8B device A/B improved prefill 18.47× and decode 3.52×. |
 | FP16 | GGML | GGML already uses Arm FP16 SIMD multiply-accumulate in the dot product. The current KleidiAI FP16 dispatch needs SME2. The available Neon alternative has a different output type and has no same-model device comparison. |
