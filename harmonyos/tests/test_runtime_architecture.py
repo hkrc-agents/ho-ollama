@@ -50,3 +50,24 @@ class CpuPolicyProvenance(unittest.TestCase):
             before = module.cpu_policy_inputs(runner, port)
             (runner / 'src/llama-context.cpp').write_text('changed prepared source')
             self.assertNotEqual(before, module.cpu_policy_inputs(runner, port))
+
+
+class CpuIsaPreparation(unittest.TestCase):
+    def test_arm64_adapter_is_copied_into_pinned_runner(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            port, runner = root / 'port', root / 'runner'
+            cpu = Path('ggml/src/ggml-cpu')
+            isa = cpu / 'arch/arm/ohos/setup.cmake'
+            (port / isa).parent.mkdir(parents=True)
+            (port / isa).write_text('adapter')
+            (runner / cpu).mkdir(parents=True)
+            cmake = runner / cpu / 'CMakeLists.txt'
+            cmake.write_text('    target_sources(${GGML_CPU_NAME} PRIVATE ${GGML_CPU_SOURCES})\n')
+            (runner / 'ggml/src/CMakeLists.txt').write_text(
+                'add_library(ggml-base\n  ggml.c)\nconfigure_file(ggml-version.h.in ggml-version.h)\n')
+            identity = module.prepare_cpu_isa(runner, port)
+            self.assertIn('include(ggml-cpu/arch/arm/ohos/setup.cmake)', cmake.read_text())
+            self.assertEqual((runner / isa).read_text(), 'adapter')
+            self.assertIn(str(isa), identity)

@@ -221,6 +221,14 @@ Open remains an explicit focusable action. Host tests cover both replay forms.
 
 The pinned CPU runner receives the maintained optional resource-aware scheduling adapter from ho-llama.cpp. Set `GGML_HARMONY_SCHED=balanced` or `adaptive` before native inference startup when qualifying a candidate; unset preserves the existing default. See the sibling [CPU scheduling contract](https://github.com/hkrc-agents/ho-llama.cpp/blob/harmonyos/harmonyos/CPU_SCHEDULING.md). The policy does not grant foreground resources, replace Task Keeping or automatically bind fixed core IDs.
 
+The HarmonyOS ARM64 Runner build imports the CPU ISA selector from the
+specified `--llama-port` checkout. Its runtime payload includes the common
+GGML base and two independent CPU modules. The Runner checks hardware
+capabilities before loading the tuned module; GGML Q8_0 retains its K32
+block scales in either module. Set `GGML_OHOS_FORCE_PORTABLE=1` before
+starting the Runner to exercise the portable route. The runtime identity
+records the selector inputs and hashes of the packaged modules.
+
 For the ARM64 runtime, KleidiAI is built in for BF16 projections. GGML checks the device BF16 capability before enabling it. Set `GGML_KLEIDIAI_BF16=0` before starting the service to use the GGML BF16 control, or build with `--no-kleidiai` to omit the library. Other weight types retain their GGML paths. OpenBLAS is disabled.
 
 | Weight format | HPR-W72 default | Why |

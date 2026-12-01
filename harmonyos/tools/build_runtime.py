@@ -76,6 +76,45 @@ def cpu_policy_inputs(runner, port):
             'prepared': {str(p.relative_to(runner)): hashlib.sha256(p.read_bytes()).hexdigest() for p in prepared}}
 
 
+def prepare_cpu_isa(runner, port):
+    cpu = Path('ggml/src/ggml-cpu')
+    isa = cpu / 'arch/arm/ohos'
+    shutil.copytree(port / isa, runner / isa)
+    cmake = runner / cpu / 'CMakeLists.txt'
+    source = cmake.read_text()
+    anchor = '    target_sources(${GGML_CPU_NAME} PRIVATE ${GGML_CPU_SOURCES})'
+    if source.count(anchor) != 1:
+        raise RuntimeError('Pinned runner CPU backend source anchor changed')
+    replacement = """    include(ggml-cpu/arch/arm/ohos/setup.cmake)"""
+    cmake.write_text(source.replace(anchor, replacement))
+    parent = runner / 'ggml/src/CMakeLists.txt'
+    text = parent.read_text()
+    anchor = 'add_library(ggml-base\n'
+    if text.count(anchor) != 1:
+        raise RuntimeError('Pinned runner GGML base library anchor changed')
+    # Share GGML base state across the host and the selected module.
+    start = """include(ggml-cpu/arch/arm/ohos/enable.cmake)
+if (GGML_OHOS_CPU_PLUGINS)
+    set(ggml_base_type SHARED)
+endif()
+add_library(ggml-base ${ggml_base_type}
+"""
+    end = """if (GGML_OHOS_CPU_PLUGINS)
+    set_property(TARGET ggml-base PROPERTY VERSION)
+    set_property(TARGET ggml-base PROPERTY SOVERSION)
+    set_target_properties(ggml-base PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+"""
+    marker = 'configure_file(ggml-version.h.in'
+    if text.count(marker) != 1:
+        raise RuntimeError('Pinned runner GGML base version anchor changed')
+    parent.write_text(text.replace(anchor, start).replace(marker, end + marker))
+    return {str(f.relative_to(runner)): hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in [cmake, parent, *sorted((runner / isa).iterdir())] if f.is_file()}
+
+
 def cpu_library_flags(arch, disable_kleidiai=False):
     enabled = arch == 'arm64' and not disable_kleidiai
     value = 'ON' if enabled else 'OFF'
@@ -144,6 +183,7 @@ def main():
     policy_spec.loader.exec_module(policy)
     policy.prepare(runner, options.llama_port.resolve()/'harmonyos')
     policy_inputs = cpu_policy_inputs(runner, options.llama_port.resolve())
+    isa_inputs = prepare_cpu_isa(runner, options.llama_port.resolve()) if options.arch == 'arm64' else {}
     (out / 'cpu-policy-inputs.json').write_text(json.dumps(policy_inputs, indent=2) + '\n')
     import importlib.util
     spec = importlib.util.spec_from_file_location('prepare_inference_admission', options.llama_port.resolve()/'harmonyos/tools/prepare_inference_admission.py')
@@ -167,6 +207,7 @@ def main():
         f'-DCMAKE_TOOLCHAIN_FILE={options.sdk}/build/cmake/ohos.toolchain.cmake',
         '-DOHOS_ARCH='+target['cmake_abi'], '-DOHOS_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release',
         '-DBUILD_SHARED_LIBS=OFF', '-DGGML_OPENMP=OFF', '-DGGML_NATIVE=OFF',
+        '-DCMAKE_BUILD_RPATH_USE_ORIGIN=ON', '-DCMAKE_BUILD_RPATH=$ORIGIN;$ORIGIN/../lib;$ORIGIN/..',
         *cpu_library_flags(options.arch, options.no_kleidiai),
         '-DGGML_AVX=OFF', '-DGGML_AVX2=OFF', '-DGGML_FMA=OFF', '-DGGML_F16C=OFF', '-DGGML_SSE42=OFF',
         '-DLLAMA_OPENSSL=OFF', '-DLLAMA_CURL=OFF',
@@ -199,6 +240,11 @@ def main():
     for source in [build / 'src/libllama.a', *(build / 'ggml/src').glob('libggml*.a'),
                    build / 'vendor/hash/libvendor-hash.a']:
         shutil.copy2(source, sdk / 'lib' / source.name)
+    if options.arch == 'arm64':
+        for name in ('libggml-base.so', 'libggml-ohos-portable.so', 'libggml-ohos-tuned.so'):
+            source = build / 'bin' / name
+            shutil.copy2(source, payload / 'lib' / name)
+            shutil.copy2(source, sdk / 'lib' / name)
     if kleidiai:
         shutil.copy2(build / '_deps/kleidiai-build/libkleidiai.a', sdk / 'lib/libkleidiai.a')
         notices = payload / 'licenses/KleidiAI'
@@ -223,7 +269,11 @@ def main():
         shutil.copy2(build / '_deps/libressl-src/COPYING', notices / 'COPYING')
     if cpu_policy_inputs(runner, options.llama_port.resolve()) != policy_inputs:
         raise RuntimeError('CPU policy source changed during compilation; candidate rejected')
+    if any(hashlib.sha256((runner / path).read_bytes()).hexdigest() != digest
+           for path, digest in isa_inputs.items()):
+        raise RuntimeError('CPU ISA source changed during compilation; candidate rejected')
     identity = {'ollama_commit': OLLAMA, 'runner_commit': RUNNER, 'cpu_policy': policy_inputs,
+                'cpu_isa': isa_inputs,
                 'arch': target['arch'], 'go_runtime': None if options.native_only else 'linux/'+('arm64' if options.arch == 'arm64' else 'amd64')+' + OHOS cgo, harmonyos,netcgo',
                 'runtime_qualified': False, 'product_qualified': False,
                 'platform_patches': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
