@@ -118,11 +118,14 @@ endif()
             for f in [cmake, parent, *sorted((runner / isa).iterdir())] if f.is_file()}
 
 
-def cpu_library_flags(arch, disable_kleidiai=False):
-    enabled = arch == 'arm64' and not disable_kleidiai
-    value = 'ON' if enabled else 'OFF'
-    return ['-DGGML_BLAS=OFF', '-DGGML_CPU_KLEIDIAI=' + value,
-            '-DGGML_OHOS_KLEIDIAI_BF16_ONLY=' + value]
+def verify_arm64_cpu_sources(port, runner, kleidiai):
+    cpu = Path('ggml/src/ggml-cpu')
+    names = ['harmony-policy.h', 'harmony-q5.h', 'ggml-cpu.c', 'repack.cpp', 'arch/arm/quants.c']
+    if kleidiai:
+        names.extend(['kleidiai/kernels.cpp', 'kleidiai/kleidiai.cpp'])
+    for name in names:
+        if (port / cpu / name).read_bytes() != (runner / cpu / name).read_bytes():
+            raise RuntimeError(f'Prepared CPU implementation differs from the standalone port: {name}')
 
 
 def main():
@@ -186,6 +189,9 @@ def main():
     policy_spec.loader.exec_module(policy)
     policy.prepare(runner, options.llama_port.resolve()/'harmonyos')
     policy_inputs = cpu_policy_inputs(runner, options.llama_port.resolve())
+    if options.arch == 'arm64':
+        verify_arm64_cpu_sources(options.llama_port.resolve(), runner, kleidiai)
+    flags = policy.cpu_release_flags(options.arch, options.no_kleidiai)
     isa_inputs = prepare_cpu_isa(runner, options.llama_port.resolve()) if options.arch == 'arm64' else {}
     (out / 'cpu-policy-inputs.json').write_text(json.dumps(policy_inputs, indent=2) + '\n')
     import importlib.util
@@ -209,10 +215,8 @@ def main():
     run('cmake', '-S', runner, '-B', build, '-G', ('Ninja' if shutil.which('ninja') else 'Unix Makefiles'),
         f'-DCMAKE_TOOLCHAIN_FILE={options.sdk}/build/cmake/ohos.toolchain.cmake',
         '-DOHOS_ARCH='+target['cmake_abi'], '-DOHOS_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release',
-        '-DBUILD_SHARED_LIBS=OFF', '-DGGML_OPENMP=OFF', '-DGGML_NATIVE=OFF',
+        *flags,
         '-DCMAKE_BUILD_RPATH_USE_ORIGIN=ON', '-DCMAKE_BUILD_RPATH=$ORIGIN;$ORIGIN/../lib;$ORIGIN/..',
-        *cpu_library_flags(options.arch, options.no_kleidiai),
-        '-DGGML_AVX=OFF', '-DGGML_AVX2=OFF', '-DGGML_FMA=OFF', '-DGGML_F16C=OFF', '-DGGML_SSE42=OFF',
         '-DLLAMA_OPENSSL=OFF', '-DLLAMA_CURL=OFF',
         '-DLLAMA_BUILD_LIBRESSL='+('ON' if options.tls else 'OFF'),
 
@@ -276,7 +280,7 @@ def main():
            for path, digest in isa_inputs.items()):
         raise RuntimeError('CPU ISA source changed during compilation; candidate rejected')
     identity = {'ollama_commit': OLLAMA, 'runner_commit': RUNNER, 'cpu_policy': policy_inputs,
-                'cpu_isa': isa_inputs,
+                'cpu_isa': isa_inputs, 'cpu_release_flags': flags,
                 'arch': target['arch'], 'go_runtime': None if options.native_only else 'linux/'+('arm64' if options.arch == 'arm64' else 'amd64')+' + OHOS cgo, harmonyos,netcgo',
                 'runtime_qualified': False, 'product_qualified': False,
                 'platform_patches': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()

@@ -11,12 +11,22 @@ spec.loader.exec_module(module)
 
 
 class ArchitectureSelection(unittest.TestCase):
-    def test_kleidiai_defaults_to_arm64_bf16_only(self):
-        self.assertEqual(module.cpu_library_flags('arm64'), [
-            '-DGGML_BLAS=OFF', '-DGGML_CPU_KLEIDIAI=ON', '-DGGML_OHOS_KLEIDIAI_BF16_ONLY=ON'])
-        for args in [('x86_64',), ('arm64', True)]:
-            self.assertEqual(module.cpu_library_flags(*args), [
-                '-DGGML_BLAS=OFF', '-DGGML_CPU_KLEIDIAI=OFF', '-DGGML_OHOS_KLEIDIAI_BF16_ONLY=OFF'])
+    def test_prepared_arm64_dispatch_must_match_standalone(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            port, runner = [Path(directory) / name for name in ('port', 'runner')]
+            for root in (port, runner):
+                cpu = root / 'ggml/src/ggml-cpu'
+                for name in ('ggml-cpu.c', 'repack.cpp', 'arch/arm/quants.c', 'harmony-policy.h',
+                             'harmony-q5.h', 'kleidiai/kernels.cpp', 'kleidiai/kleidiai.cpp'):
+                    path = cpu / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(name)
+            module.verify_arm64_cpu_sources(port, runner, True)
+            (cpu / 'kleidiai/kleidiai.cpp').write_text('different dispatch')
+            with self.assertRaisesRegex(RuntimeError, 'kleidiai.cpp'):
+                module.verify_arm64_cpu_sources(port, runner, True)
+            module.verify_arm64_cpu_sources(port, runner, False)
 
     def test_existing_default_and_native_only(self):
         self.assertEqual(module.native_target('x86_64', False)['triple'], 'x86_64-linux-ohos')

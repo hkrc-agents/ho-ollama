@@ -219,7 +219,9 @@ replay an earlier explicit Open and regain focus. A parameterless lifecycle Want
 is also ignored while passive inference owns the window. A new launcher or tray
 Open remains an explicit focusable action. Host tests cover both replay forms.
 
-The pinned CPU runner receives the maintained optional resource-aware scheduling adapter from ho-llama.cpp. Set `GGML_HARMONY_SCHED=balanced` or `adaptive` before native inference startup when qualifying a candidate; unset preserves the existing default. See the sibling [CPU scheduling contract](https://github.com/hkrc-agents/ho-llama.cpp/blob/harmonyos/harmonyos/CPU_SCHEDULING.md). The policy does not grant foreground resources, replace Task Keeping or automatically bind fixed core IDs.
+On HarmonyOS ARM64, the GGUF runner and the app's independent llama-server service use the same packaged executable, `lib/ollama/llama-server`. Their CPU build flags come from `cpu_release_flags()` in the ho-llama.cpp checkout supplied with `--llama-port`, also used to build standalone libllama. The runtime builder checks the prepared scheduling, quantization and BF16 kernel sources against that checkout before compiling. Its `runtime-identity.json` records the CPU flags and payload hashes.
+
+Managed scheduling is the ARM64 default. Each graph uses the process's current CPU allowance and the caller's thread ceiling. The Ollama parent or server router can also supply a per-process request budget. Foreground activation and Task Keeping remain responsibilities of the host app. [CPU scheduling contract](https://github.com/hkrc-agents/ho-llama.cpp/blob/harmonyos/harmonyos/CPU_SCHEDULING.md)
 
 The HarmonyOS ARM64 Runner build imports the CPU ISA selector from the
 specified `--llama-port` checkout. Its runtime payload includes the common
