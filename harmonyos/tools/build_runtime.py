@@ -150,6 +150,8 @@ def main():
     parser.add_argument('--no-kleidiai', action='store_true', help='Build the GGML-only control')
     parser.add_argument('--kirin-npu-plugin', type=Path,
                         help='Optional ARM64 Kirin NPU fused plugin (.so) to bundle into payload/lib/libllama-kirin-npu.so')
+    parser.add_argument('--with-llama-simple', action='store_true',
+                        help='Optional: also build and bundle the llama-simple example binary (off by default)')
     parser.add_argument('--go', type=Path, help='Explicit host Go compiler for an isolated cache')
     options = parser.parse_args()
     try:
@@ -232,7 +234,9 @@ def main():
         '-DLLAMA_BUILD_LIBRESSL='+('ON' if options.tls else 'OFF'),
 
         '-DLLAMA_SUBPROCESS='+('ON' if options.router else 'OFF'),
-        '-DLLAMA_BUILD_TESTS=ON', '-DLLAMA_BUILD_EXAMPLES=ON', '-DLLAMA_BUILD_TOOLS=ON',
+        '-DLLAMA_BUILD_TESTS=ON',
+        '-DLLAMA_BUILD_EXAMPLES=' + ('ON' if options.with_llama_simple else 'OFF'),
+        '-DLLAMA_BUILD_TOOLS=ON',
         '-DLLAMA_BUILD_SERVER=ON', '-DLLAMA_BUILD_APP=OFF', '-DLLAMA_BUILD_UI=OFF',
         '-DLLAMA_BUILD_HTML=OFF',
         f'-DPICO_OLLAMA_SOURCE={ollama}',
@@ -241,13 +245,16 @@ def main():
         archive = build / '_deps/libressl-subbuild/libressl-populate-prefix/src/libressl-4.3.2.tar.gz'
         if hashlib.sha256(archive.read_bytes()).hexdigest() != LIBRESSL_ARCHIVE_SHA256:
             raise RuntimeError('LibreSSL archive differs from the official SHA256; refusing compilation')
+    llama_tools = ['llama-cli', 'llama-bench', 'llama-quantize']
+    if options.with_llama_simple:
+        llama_tools.append('llama-simple')
     run('cmake', '--build', build, '-j', options.jobs, '--target',
-        'llama-server', 'llama-cli', 'llama-bench', 'llama-quantize', 'llama-simple')
+        'llama-server', *llama_tools)
     payload = out / 'payload'
     (payload / 'bin').mkdir(parents=True, exist_ok=True)
     (payload / 'lib/ollama').mkdir(parents=True, exist_ok=True)
     shutil.copy2(options.sdk / ('llvm/lib/'+target['triple']+'/libc++_shared.so'), payload / 'lib/libc++_shared.so')
-    for name in ('llama-cli', 'llama-bench', 'llama-quantize', 'llama-simple'):
+    for name in llama_tools:
         shutil.copy2(build / 'bin' / name, payload / 'bin' / name)
     shutil.copy2(build / 'bin/llama-server', payload / 'lib/ollama/llama-server')
     sdk = out / 'sdk'

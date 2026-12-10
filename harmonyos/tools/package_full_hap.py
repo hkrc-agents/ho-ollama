@@ -20,7 +20,7 @@ def verified_files(payload, expected):
             actual[str(f.relative_to(payload))] = sha(f.read_bytes())
     if actual != expected:
         raise ValueError('Payload differs from its identity')
-    for name in ['bin/ollama', 'bin/ollama-app', 'bin/pico-service-launcher', 'bin/pico-storage-probe', 'lib/ollama/llama-server', 'bin/llama-cli', 'bin/llama-bench', 'bin/llama-quantize', 'bin/llama-simple']:
+    for name in ['bin/ollama', 'bin/ollama-app', 'bin/pico-service-launcher', 'bin/pico-storage-probe', 'lib/ollama/llama-server', 'bin/llama-cli', 'bin/llama-bench', 'bin/llama-quantize']:
         if name not in actual:
             raise ValueError('Missing runtime component: ' + name)
     return actual
@@ -59,8 +59,12 @@ def main():
     check_embedded_frontend((a.runtime / 'payload/bin/ollama-app').read_bytes())
     root = a.out / 'runtime'
     shutil.copytree(a.runtime / 'payload', root)
+    hnp_links = [{'source': 'bin/' + n, 'target': n} for n in ['ollama', 'llama-cli', 'llama-bench', 'llama-quantize']]
+    hnp_links.append({'source': 'lib/ollama/llama-server', 'target': 'llama-server'})
+    if 'bin/llama-simple' in files:
+        hnp_links.append({'source': 'bin/llama-simple', 'target': 'llama-simple'})
     (root / 'hnp.json').write_text(json.dumps({'type': 'hnp-config', 'name': 'ollama', 'version': '1.0',
-        'install': {'links': [{'source': 'bin/' + n, 'target': n} for n in ['ollama', 'llama-cli', 'llama-bench', 'llama-quantize', 'llama-simple']]}}, indent=2) + '\n')
+        'install': {'links': hnp_links}}, indent=2) + '\n')
     packed = a.out / 'hnp-packed'
     packed.mkdir()
     subprocess.run([str(a.sdk / 'toolchains/hnpcli'), 'pack', '-i', str(root.resolve()), '-o', str(packed.resolve())], check=True, timeout=120)
