@@ -148,6 +148,8 @@ def main():
     parser.add_argument('--router', action='store_true',
                         help='Candidate only: enable upstream subprocess/router support')
     parser.add_argument('--no-kleidiai', action='store_true', help='Build the GGML-only control')
+    parser.add_argument('--kirin-npu-plugin', type=Path,
+                        help='Optional ARM64 Kirin NPU fused plugin (.so) to bundle into payload/lib/libllama-kirin-npu.so')
     parser.add_argument('--go', type=Path, help='Explicit host Go compiler for an isolated cache')
     options = parser.parse_args()
     try:
@@ -188,6 +190,15 @@ def main():
     policy = importlib.util.module_from_spec(policy_spec)
     policy_spec.loader.exec_module(policy)
     policy.prepare(runner, options.llama_port.resolve()/'harmonyos')
+    kirin_npu_inputs = {}
+    kirin_npu_script = options.llama_port.resolve() / 'harmonyos/tools/prepare_kirin_npu.py'
+    if options.arch == 'arm64' and kirin_npu_script.is_file():
+        knpu_spec = importlib.util.spec_from_file_location('prepare_kirin_npu', kirin_npu_script)
+        if knpu_spec is None or knpu_spec.loader is None:
+            raise RuntimeError('Kirin NPU hook adapter unavailable')
+        knpu = importlib.util.module_from_spec(knpu_spec)
+        knpu_spec.loader.exec_module(knpu)
+        kirin_npu_inputs = knpu.prepare(runner, options.llama_port.resolve() / 'harmonyos')
     policy_inputs = cpu_policy_inputs(runner, options.llama_port.resolve())
     if options.arch == 'arm64':
         verify_arm64_cpu_sources(options.llama_port.resolve(), runner, kleidiai)
@@ -252,6 +263,11 @@ def main():
             source = build / 'bin' / name
             shutil.copy2(source, payload / 'lib' / name)
             shutil.copy2(source, sdk / 'lib' / name)
+        if options.kirin_npu_plugin:
+            plugin_src = options.kirin_npu_plugin.resolve()
+            if not plugin_src.is_file():
+                raise RuntimeError(f'Kirin NPU plugin not found: {plugin_src}')
+            shutil.copy2(plugin_src, payload / 'lib/libllama-kirin-npu.so')
     if kleidiai:
         shutil.copy2(build / '_deps/kleidiai-build/libkleidiai.a', sdk / 'lib/libkleidiai.a')
         notices = payload / 'licenses/KleidiAI'
@@ -280,7 +296,7 @@ def main():
            for path, digest in isa_inputs.items()):
         raise RuntimeError('CPU ISA source changed during compilation; candidate rejected')
     identity = {'ollama_commit': OLLAMA, 'runner_commit': RUNNER, 'cpu_policy': policy_inputs,
-                'cpu_isa': isa_inputs, 'cpu_release_flags': flags,
+                'cpu_isa': isa_inputs, 'kirin_npu_hook': kirin_npu_inputs, 'cpu_release_flags': flags,
                 'arch': target['arch'], 'go_runtime': None if options.native_only else 'linux/'+('arm64' if options.arch == 'arm64' else 'amd64')+' + OHOS cgo, harmonyos,netcgo',
                 'runtime_qualified': False, 'product_qualified': False,
                 'platform_patches': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
@@ -289,7 +305,8 @@ def main():
                               for p in sdk.rglob('*') if p.is_file()},
                 'features_requested': {'tls_libressl': options.tls, 'subprocess_router': options.router,
                                        'kleidiai_bf16_only': kleidiai, 'blas': False,
-
+                                       'kirin_npu_hook': bool(kirin_npu_inputs),
+                                       'kirin_npu_plugin_bundled': bool(options.arch == 'arm64' and options.kirin_npu_plugin),
                                        'ohos_ca_store':options.tls},
                 'tls_dependency_archive_sha256': LIBRESSL_ARCHIVE_SHA256 if options.tls else None,
                 'limitations': ['ARM64 separate qualification'] +

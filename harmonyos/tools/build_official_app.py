@@ -89,9 +89,10 @@ def build(args, source, output, payload):
     sdk = Path(os.environ['HARMONY_NATIVE_SDK'])
     go = Path(os.environ.get('PICO_GO', 'go'))
     triple = 'aarch64-linux-ohos' if arch == 'arm64' else 'x86_64-linux-ohos'
+    arch_flags = ' -march=armv8.2-a+bf16' if arch == 'arm64' else ''
     env = dict(os.environ, GOOS='linux', GOARCH=('arm64' if arch == 'arm64' else 'amd64'), CGO_ENABLED='1', GOTOOLCHAIN='local',
-               CC=f'{sdk}/llvm/bin/clang --target={triple} --sysroot={sdk}/sysroot',
-               CXX=f'{sdk}/llvm/bin/clang++ --target={triple} --sysroot={sdk}/sysroot')
+               CC=f'{sdk}/llvm/bin/clang --target={triple} --sysroot={sdk}/sysroot{arch_flags}',
+               CXX=f'{sdk}/llvm/bin/clang++ --target={triple} --sysroot={sdk}/sysroot{arch_flags}')
     # Normally rebuild both. An APP-only candidate explicitly retains the
     # verified CLI, so it must remain compatible with that onboarding contract.
     run([go, 'build', '-tags=harmonyos,netcgo', '-o', runs/'ollama-app', './app/cmd/harmony'], env=env, log='go-app.log')

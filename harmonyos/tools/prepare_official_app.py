@@ -68,7 +68,8 @@ def main():
     budget_patch = ADAPTER/"thread-budget.patch"
     if subprocess.run(["git", "apply", "--reverse", "--check", str(budget_patch)], cwd=source, capture_output=True).returncode != 0:
         subprocess.run(["git", "apply", str(budget_patch)], cwd=source, check=True)
-    for name in ("thread_budget_harmony.go", "thread_budget_default.go"):
+    for name in ("thread_budget_harmony.go", "thread_budget_default.go",
+                 "kirin_npu_harmony.go", "kirin_npu_default.go"):
         shutil.copyfile(ADAPTER.parent/"llm"/name, source/"llm"/name)
     think_evidence = prepare_think_false(source)
     # The final correction changes lines also used by historical reverse

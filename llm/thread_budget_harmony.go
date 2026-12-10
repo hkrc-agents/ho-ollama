@@ -39,6 +39,7 @@ func configureThreadBudget(cmd *exec.Cmd, port int) {
 			"GGML_HARMONY_BUDGET_FILE="+threadBudget.path,
 			"GGML_HARMONY_BUDGET_ID="+strconv.Itoa(port))
 	}
+	configureKirinNPU(cmd)
 }
 
 func publishThreadBudget() error {
