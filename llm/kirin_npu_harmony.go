@@ -93,8 +93,10 @@ func configureKirinNPU(cmd *exec.Cmd) {
 	envSetIfUnset(cmd, "LLAMA_KIRIN_NPU", "1")
 	envSetIfUnset(cmd, "LLAMA_KIRIN_NPU_PLUGIN", pluginPath)
 	envSetIfUnset(cmd, "LLAMA_KIRIN_NPU_CACHE_DIR", cacheDir)
-	// Keep multi-turn hybrid/recurrent server slots consistent with NPU-resident GDN state.
+	// Keep multi-turn hybrid/recurrent server slots consistent with NPU-resident GDN state,
+	// and skip redundant GPU-layer fit probing when Kirin NPU plugin is active.
 	envSetIfUnset(cmd, "LLAMA_ARG_CTX_CHECKPOINTS", "0")
 	envSetIfUnset(cmd, "LLAMA_ARG_CACHE_RAM", "0")
+	envSetIfUnset(cmd, "LLAMA_ARG_FIT", "off")
 	slog.Info("kirin-npu: configured llama-server plugin", "plugin", pluginPath, "cache_dir", cacheDir)
 }
