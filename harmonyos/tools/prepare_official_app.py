@@ -71,6 +71,11 @@ def main():
     for name in ("thread_budget_harmony.go", "thread_budget_default.go",
                  "kirin_npu_harmony.go", "kirin_npu_default.go"):
         shutil.copyfile(ADAPTER.parent/"llm"/name, source/"llm"/name)
+    prepack_patch = ADAPTER/"kirin-npu-prepack.patch"
+    if subprocess.run(["git", "apply", "--reverse", "--check", str(prepack_patch)], cwd=source, capture_output=True).returncode != 0:
+        subprocess.run(["git", "apply", str(prepack_patch)], cwd=source, check=True)
+    for name in ("kirin_npu_prepack_harmony.go", "kirin_npu_prepack_default.go"):
+        shutil.copyfile(ADAPTER.parent/"server"/name, source/"server"/name)
     think_evidence = prepare_think_false(source)
     # The final correction changes lines also used by historical reverse
     # checks. Remove only our exact correction before replaying that chain.
