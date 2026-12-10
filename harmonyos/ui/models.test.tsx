@@ -5,13 +5,26 @@ import { ModelsPage, requireHarmonyModelsRoute } from "@/routes/models";
 
 const mocks = vi.hoisted(() => ({
   refetch: vi.fn().mockResolvedValue(undefined),
+  invalidateQueries: vi.fn().mockResolvedValue(undefined),
+  setSettings: vi.fn().mockResolvedValue(undefined),
+  selectedModel: "ready:latest",
+  models: [{name:"ready:latest",size:100,npu_ready:false}],
   download: vi.fn().mockResolvedValue(undefined),
   import: vi.fn().mockResolvedValue("harmony-import-test:latest"),
   tasks: [{model:"pending:latest",status:"paused",digests:{one:{total:100,completed:50}}}],
 }));
-vi.mock("@tanstack/react-query", () => ({useQuery: () => ({data:{
-  models:[{name:"ready:latest",size:100}],loaded:new Set(),downloads:mocks.tasks,
-},refetch:mocks.refetch})}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({data:{
+    models:mocks.models,loaded:new Set(),downloads:mocks.tasks,
+  },refetch:mocks.refetch}),
+  useQueryClient: () => ({invalidateQueries: mocks.invalidateQueries}),
+}));
+vi.mock("@/hooks/useSettings", () => ({
+  useSettings: () => ({
+    settings: {selectedModel: mocks.selectedModel},
+    setSettings: mocks.setSettings,
+  }),
+}));
 vi.mock("@tanstack/react-router", () => ({createFileRoute: () => (options: object) => options,
   redirect: (options: object) => ({redirect: options})}));
 vi.mock("@/components/AppSidebar", () => ({AppSidebar: () => <nav />}));
@@ -20,7 +33,14 @@ vi.mock("@/components/ui/button", () => ({Button: "button"}));
 vi.mock("@/lib/model-download", () => ({downloadModel: mocks.download}));
 vi.mock("@/lib/model-import", () => ({importGGUF: mocks.import}));
 let tree: ReactTestRenderer;
-beforeEach(() => { mocks.download.mockReset().mockResolvedValue(undefined); mocks.import.mockReset().mockResolvedValue("harmony-import-test:latest"); mocks.refetch.mockClear();
+beforeEach(() => {
+  mocks.download.mockReset().mockResolvedValue(undefined);
+  mocks.import.mockReset().mockResolvedValue("harmony-import-test:latest");
+  mocks.refetch.mockClear();
+  mocks.invalidateQueries.mockClear();
+  mocks.setSettings.mockClear();
+  mocks.selectedModel = "ready:latest";
+  mocks.models = [{name:"ready:latest",size:100,npu_ready:false}];
   mocks.tasks[0].status="paused"; vi.stubGlobal("fetch", vi.fn(async () => new Response(null,{status:204}))); });
 afterEach(async () => { if(tree) await act(async () => tree.unmount()); vi.unstubAllGlobals(); });
 async function render() { await act(async () => {tree=create(<ModelsPage />);}); }
@@ -71,5 +91,25 @@ describe("persistent incomplete downloads", () => {
   it("hides completed task records from incomplete rows", async () => {
     mocks.tasks[0].status="completed"; await render();
     expect(tree.root.findAllByProps({"aria-label":"Incomplete download pending:latest"})).toHaveLength(0);
+  });
+  it("clears selectedModel and invalidates models query when deleting the selected model", async () => {
+    mocks.selectedModel = "ready";
+    await render();
+    await act(async () => tree.root.findByProps({"aria-label":"Delete ready:latest"}).props.onClick());
+    const confirm = tree.root.findAllByType("button").find(button => button.children.includes("Confirm delete"));
+    expect(confirm).toBeDefined();
+    await act(async () => confirm!.props.onClick());
+    expect(fetch).toHaveBeenCalledWith("/api/delete", expect.objectContaining({method:"DELETE",body:'{"model":"ready:latest"}'}));
+    expect(mocks.setSettings).toHaveBeenCalledWith({SelectedModel: ""});
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({queryKey: ["models"]});
+  });
+  it("shows Kirin NPU lightning badge only for npu_ready models", async () => {
+    mocks.models = [
+      {name:"qwen3.5:9b",size:5000,npu_ready:true},
+      {name:"cpu-only:latest",size:1000,npu_ready:false},
+    ];
+    await render();
+    expect(tree.root.findAllByProps({"aria-label":"Kirin NPU accelerated qwen3.5:9b"})).toHaveLength(1);
+    expect(tree.root.findAllByProps({"aria-label":"Kirin NPU accelerated cpu-only:latest"})).toHaveLength(0);
   });
 });

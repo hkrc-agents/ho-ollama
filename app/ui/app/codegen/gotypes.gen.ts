@@ -217,12 +217,14 @@ export class Model {
     model: string;
     digest?: string;
     modified_at?: Time;
+    npu_ready?: boolean;
 
     constructor(source: any = {}) {
         if ('string' === typeof source) source = JSON.parse(source);
         this.model = source["model"];
         this.digest = source["digest"];
         this.modified_at = this.convertValues(source["modified_at"], Time);
+        this.npu_ready = source["npu_ready"];
     }
 
 	convertValues(a: any, classs: any, asMap: boolean = false): any {

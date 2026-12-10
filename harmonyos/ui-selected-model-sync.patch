@@ -1,0 +1,211 @@
+diff --git a/app/ui/app/codegen/gotypes.gen.ts b/app/ui/app/codegen/gotypes.gen.ts
+index 1860e90b..a180beec 100644
+--- a/app/ui/app/codegen/gotypes.gen.ts
++++ b/app/ui/app/codegen/gotypes.gen.ts
+@@ -217,12 +217,14 @@ export class Model {
+     model: string;
+     digest?: string;
+     modified_at?: Time;
++    npu_ready?: boolean;
+ 
+     constructor(source: any = {}) {
+         if ('string' === typeof source) source = JSON.parse(source);
+         this.model = source["model"];
+         this.digest = source["digest"];
+         this.modified_at = this.convertValues(source["modified_at"], Time);
++        this.npu_ready = source["npu_ready"];
+     }
+ 
+ 	convertValues(a: any, classs: any, asMap: boolean = false): any {
+diff --git a/app/ui/app/src/api.ts b/app/ui/app/src/api.ts
+index da900225..e770c597 100644
+--- a/app/ui/app/src/api.ts
++++ b/app/ui/app/src/api.ts
+@@ -198,11 +198,13 @@ export async function getModels(query?: string): Promise<Model[]> {
+       .map((m: ModelResponse) => {
+         // Remove the latest tag from the returned model
+         const modelName = m.name.replace(/:latest$/, "");
++        const raw = m as ModelResponse & { npu_ready?: boolean };
+ 
+         return new Model({
+           model: modelName,
+           digest: m.digest,
+           modified_at: m.modified_at ? new Date(m.modified_at) : undefined,
++          npu_ready: raw.npu_ready,
+         });
+       });
+ 
+diff --git a/app/ui/app/src/components/ModelPicker.tsx b/app/ui/app/src/components/ModelPicker.tsx
+index 2dba77d8..405156ed 100644
+--- a/app/ui/app/src/components/ModelPicker.tsx
++++ b/app/ui/app/src/components/ModelPicker.tsx
+@@ -12,6 +12,7 @@ import { useCloudStatus } from "@/hooks/useCloudStatus";
+ import { useQueryClient } from "@tanstack/react-query";
+ import { getModelUpstreamInfo } from "@/api";
+ import { ArrowDownTrayIcon } from "@heroicons/react/24/outline";
++import { BoltIcon } from "@heroicons/react/24/solid";
+ 
+ const stalenessCheckCache = new Map<string, number>();
+ 
+@@ -99,10 +100,11 @@ export const ModelPicker = forwardRef<
+     if (isOpen) {
+       searchInputRef.current?.focus();
+       modelListRef.current?.scrollToSelectedModel();
++      void queryClient.invalidateQueries({ queryKey: ["models"] });
+     } else {
+       setSearchQuery("");
+     }
+-  }, [isOpen]);
++  }, [isOpen, queryClient]);
+ 
+   // When searching, scroll to top of list
+   useEffect(() => {
+@@ -337,6 +339,17 @@ export const ModelList = forwardRef(function ModelList(
+                       strokeWidth={1.75}
+                     />
+                   )}
++                {model.digest !== undefined &&
++                  !model.isCloud() &&
++                  model.npu_ready && (
++                    <span
++                      title="Kirin NPU accelerated"
++                      aria-label="Kirin NPU accelerated"
++                      className="inline-flex items-center shrink-0"
++                    >
++                      <BoltIcon className="h-4 w-4 text-amber-500 dark:text-amber-400" />
++                    </span>
++                  )}
+               </button>
+             </div>
+           );
+diff --git a/app/ui/app/src/hooks/useSelectedModel.ts b/app/ui/app/src/hooks/useSelectedModel.ts
+index abc288e2..5fe9c08f 100644
+--- a/app/ui/app/src/hooks/useSelectedModel.ts
++++ b/app/ui/app/src/hooks/useSelectedModel.ts
+@@ -19,8 +19,26 @@ export function recommendDefaultModel(totalVRAM: number): string {
+   return "gpt-oss:20b";
+ }
+ 
++function normalizeModelName(name: string): string {
++  const trimmed = name.trim();
++  if (!trimmed) return "";
++  return trimmed.includes(":") ? trimmed : `${trimmed}:latest`;
++}
++
++function matchesModelName(a?: string, b?: string): boolean {
++  if (!a || !b) return false;
++  return a === b || normalizeModelName(a) === normalizeModelName(b);
++}
++
++function isHarmonyPlatform(): boolean {
++  return typeof window !== "undefined" && window.OLLAMA_PLATFORM === "harmonyos";
++}
++
+ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
++  const isHarmony = isHarmonyPlatform();
+   const { settings, setSettings } = useSettings();
++  const { data: allAvailableModels = [], isLoading: isAllModelsLoading } =
++    useModels("");
+   const { data: models = [], isLoading } = useModels(searchQuery || "");
+   const { cloudDisabled } = useCloudStatus();
+   const { data: chatData, isLoading: isChatLoading } = useChat(
+@@ -86,8 +104,21 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
+       );
+     }
+ 
++    const matchedModel =
++      models.find((m) => matchesModelName(m.model, settings.selectedModel)) ||
++      allAvailableModels.find((m) =>
++        matchesModelName(m.model, settings.selectedModel),
++      );
++
++    if (matchedModel) {
++      return matchedModel;
++    }
++
++    if (isHarmony && !isAllModelsLoading) {
++      return null;
++    }
++
+     return (
+-      models.find((m) => m.model === settings.selectedModel) ||
+       (settings.selectedModel &&
+         new Model({
+           model: settings.selectedModel,
+@@ -98,6 +129,9 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
+     );
+   }, [
+     models,
++    allAvailableModels,
++    isAllModelsLoading,
++    isHarmony,
+     settings.selectedModel,
+     cloudDisabled,
+     recommendedModel,
+@@ -127,6 +161,30 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
+     settings.selectedModel,
+   ]);
+ 
++  // On HarmonyOS, clear persisted SelectedModel if it no longer exists in
++  // local or recommended models (e.g. after deleting a model), so chat never
++  // keeps a deleted ghost model selected.
++  useEffect(() => {
++    if (!isHarmony || isAllModelsLoading || !settings.selectedModel) {
++      return;
++    }
++    const exists = allAvailableModels.some((m) =>
++      matchesModelName(m.model, settings.selectedModel),
++    );
++    if (!exists) {
++      const fallbackLocal = allAvailableModels.find(
++        (m) => m.digest && !m.isCloud(),
++      );
++      setSettings({ SelectedModel: fallbackLocal?.model ?? "" });
++    }
++  }, [
++    isHarmony,
++    isAllModelsLoading,
++    allAvailableModels,
++    settings.selectedModel,
++    setSettings,
++  ]);
++
+   // Set model from chat history when chat data loads
+   useEffect(() => {
+     // Only run this effect if we have a valid currentChatId
+@@ -134,6 +192,10 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
+       return;
+     }
+ 
++    if (isHarmony && isAllModelsLoading) {
++      return;
++    }
++
+     if (
+       chatData?.chat?.messages &&
+       !isChatLoading &&
+@@ -144,8 +206,13 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
+       for (const message of messages) {
+         if (message.model) {
+           const chatModelName = message.model;
++          const chatModelAvailable =
++            !isHarmony ||
++            allAvailableModels.some((m) =>
++              matchesModelName(m.model, chatModelName),
++            );
+ 
+-          if (chatModelName !== settings.selectedModel) {
++          if (chatModelAvailable && !matchesModelName(chatModelName, settings.selectedModel)) {
+             setSettings({ SelectedModel: chatModelName });
+           }
+ 
+@@ -161,6 +228,9 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
+     currentChatId,
+     chatData,
+     isChatLoading,
++    isHarmony,
++    isAllModelsLoading,
++    allAvailableModels,
+     settings.selectedModel,
+     setSettings,
+   ]);

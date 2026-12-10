@@ -74,6 +74,12 @@ def main():
     prepack_patch = ADAPTER/"kirin-npu-prepack.patch"
     if subprocess.run(["git", "apply", "--reverse", "--check", str(prepack_patch)], cwd=source, capture_output=True).returncode != 0:
         subprocess.run(["git", "apply", str(prepack_patch)], cwd=source, check=True)
+    recs_patch = ADAPTER/"kirin-npu-recommendations.patch"
+    if subprocess.run(["git", "apply", "--reverse", "--check", str(recs_patch)], cwd=source, capture_output=True).returncode != 0:
+        subprocess.run(["git", "apply", str(recs_patch)], cwd=source, check=True)
+    badge_patch = ADAPTER/"kirin-npu-ready-badge.patch"
+    if subprocess.run(["git", "apply", "--reverse", "--check", str(badge_patch)], cwd=source, capture_output=True).returncode != 0:
+        subprocess.run(["git", "apply", str(badge_patch)], cwd=source, check=True)
     for name in ("kirin_npu_prepack_harmony.go", "kirin_npu_prepack_default.go"):
         shutil.copyfile(ADAPTER.parent/"server"/name, source/"server"/name)
     think_evidence = prepare_think_false(source)
@@ -101,6 +107,12 @@ def main():
         raise SystemExit("Model navigation patch does not match pinned source")
     shutil.copyfile(ADAPTER/"ui/models.tsx", source/"app/ui/app/src/routes/models.tsx")
     shutil.copyfile(ADAPTER/"ui/models.test.tsx", source/"app/ui/app/src/lib/models.test.tsx")
+    shutil.copyfile(ADAPTER/"ui/useSelectedModel.test.tsx", source/"app/ui/app/src/hooks/useSelectedModel.test.tsx")
+    shutil.copyfile(ADAPTER/"ui/ModelPicker.npu.test.tsx", source/"app/ui/app/src/components/ModelPicker.npu.test.tsx")
+    selected_model_sync_patch = ADAPTER/"ui-selected-model-sync.patch"
+    if subprocess.run(["git", "apply", "--unidiff-zero", "--recount", "--reverse", "--check", str(selected_model_sync_patch)], cwd=source, capture_output=True).returncode != 0:
+        subprocess.run(["git", "apply", "--unidiff-zero", "--recount", "--check", str(selected_model_sync_patch)], cwd=source, check=True)
+        subprocess.run(["git", "apply", "--unidiff-zero", "--recount", str(selected_model_sync_patch)], cwd=source, check=True)
     for name in ("model-download.ts", "model-download.test.ts", "model-import.ts", "model-import.test.ts", "window-layout.ts", "window-layout.test.tsx"):
         shutil.copyfile(ADAPTER/"ui"/name, source/"app/ui/app/src/lib"/name)
     window_patch = ADAPTER/"ui-window-layout.patch"
@@ -175,6 +187,13 @@ def main():
     if subprocess.run(["git", "apply", "--unidiff-zero", "--recount", "--reverse", "--check", str(root_tests)], cwd=source, capture_output=True).returncode != 0:
         subprocess.run(["git", "apply", "--unidiff-zero", "--recount", "--check", str(root_tests)], cwd=source, check=True)
         subprocess.run(["git", "apply", "--unidiff-zero", "--recount", str(root_tests)], cwd=source, check=True)
+    cli_serve_guard_patch = ADAPTER/"cli-serve-guard.patch"
+    if subprocess.run(["git", "apply", "--reverse", "--check", str(cli_serve_guard_patch)], cwd=source, capture_output=True).returncode != 0:
+        subprocess.run(["git", "apply", "--check", str(cli_serve_guard_patch)], cwd=source, check=True)
+        subprocess.run(["git", "apply", str(cli_serve_guard_patch)], cwd=source, check=True)
+    for name in ("serve_guard_harmony.go", "serve_guard_default.go", "start_harmony.go",
+                 "serve_guard_harmony_test.go", "serve_guard_default_test.go"):
+        shutil.copyfile(ADAPTER.parent/"cmd"/name, source/"cmd"/name)
     for name, dest in (("main.go", "app/cmd/harmony/main.go"),
                        ("command_path.go", "app/cmd/harmony/command_path.go"),
                        ("command_path_test.go", "app/cmd/harmony/command_path_test.go"),
@@ -267,6 +286,7 @@ def main():
         "core_wait_patch_sha256": hashlib.sha256(core_wait_patch.read_bytes()).hexdigest(),
         "core_model_root_patch_sha256": hashlib.sha256(model_root_patch.read_bytes()).hexdigest(),
         "core_model_root_tests_patch_sha256": hashlib.sha256(root_tests.read_bytes()).hexdigest(),
+        "cli_serve_guard_patch_sha256": hashlib.sha256(cli_serve_guard_patch.read_bytes()).hexdigest(),
         "storage_ui_patch_sha256": hashlib.sha256(storage_patch.read_bytes()).hexdigest(),
         "all_ui_adapters": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                             for p in (ADAPTER/"ui").glob("*.ts*")},

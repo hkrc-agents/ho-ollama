@@ -1,0 +1,61 @@
+diff --git a/app/server/server.go b/app/server/server.go
+index 0115bb6b..1a0aeb09 100644
+--- a/app/server/server.go
++++ b/app/server/server.go
+@@ -271,6 +271,7 @@ func (s *Server) cmd(ctx context.Context) (*exec.Cmd, error) {
+ 	for k, v := range env {
+ 		cmd.Env = append(cmd.Env, k+"="+v)
+ 	}
++	platformCoreEnv(cmd)
+ 
+ 	cmd.Cancel = func() error {
+ 		if cmd.Process == nil {
+diff --git a/cmd/cmd.go b/cmd/cmd.go
+index f316a430..04712969 100644
+--- a/cmd/cmd.go
++++ b/cmd/cmd.go
+@@ -2220,7 +2220,13 @@ func generate(cmd *cobra.Command, opts runOptions) error {
+ 	return nil
+ }
+ 
+-func RunServer(_ *cobra.Command, _ []string) error {
++func RunServer(cmd *cobra.Command, _ []string) error {
++	if handled, err := handleHarmonyDirectServe(cmd.Context()); err != nil {
++		return err
++	} else if handled {
++		return nil
++	}
++
+ 	if err := initializeKeypair(); err != nil {
+ 		return err
+ 	}
+@@ -2697,6 +2703,9 @@ func NewCLI() *cobra.Command {
+ 		Use:    "runner",
+ 		Hidden: true,
+ 		RunE: func(cmd *cobra.Command, args []string) error {
++			if err := checkHarmonyInternalSubcommand("runner"); err != nil {
++				return err
++			}
+ 			return mlxrunner.Execute(os.Args[2:])
+ 		},
+ 		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
+@@ -2710,6 +2719,9 @@ func NewCLI() *cobra.Command {
+ 		Use:    "gpu-discover",
+ 		Hidden: true,
+ 		RunE: func(cmd *cobra.Command, _ []string) error {
++			if err := checkHarmonyInternalSubcommand("gpu-discover"); err != nil {
++				return err
++			}
+ 			return discover.RunNativeProbeCommand(cmd.Context(), gpuDiscoverLibDirs, os.Stdout)
+ 		},
+ 	}
+diff --git a/cmd/start_default.go b/cmd/start_default.go
+index 5eabb286..db5f0af0 100644
+--- a/cmd/start_default.go
++++ b/cmd/start_default.go
+@@ -1,4 +1,4 @@
+-//go:build !windows && !darwin
++//go:build !windows && !darwin && !harmonyos
+ 
+ package cmd
+ 

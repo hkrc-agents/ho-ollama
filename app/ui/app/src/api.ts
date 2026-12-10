@@ -198,11 +198,13 @@ export async function getModels(query?: string): Promise<Model[]> {
       .map((m: ModelResponse) => {
         // Remove the latest tag from the returned model
         const modelName = m.name.replace(/:latest$/, "");
+        const raw = m as ModelResponse & { npu_ready?: boolean };
 
         return new Model({
           model: modelName,
           digest: m.digest,
           modified_at: m.modified_at ? new Date(m.modified_at) : undefined,
+          npu_ready: raw.npu_ready,
         });
       });
 

@@ -14,6 +14,21 @@ import (
 	"sync"
 )
 
+const harmonyManagedServeEnv = "OLLAMA_HARMONY_MANAGED_SERVE"
+
+func platformCoreEnv(cmd *exec.Cmd) {
+	if !ollamaServeArgs(cmd.Args) {
+		return
+	}
+	filtered := cmd.Env[:0]
+	for _, entry := range cmd.Env {
+		if !strings.HasPrefix(entry, harmonyManagedServeEnv+"=") {
+			filtered = append(filtered, entry)
+		}
+	}
+	cmd.Env = append(filtered, harmonyManagedServeEnv+"=1")
+}
+
 // This hook MUST be installed before cmd.Start, on the actual core command.
 // Returning the same non-*os.File writer for both streams makes os/exec create
 // one child pipe and copy it here. The existing logfile is only a destination;

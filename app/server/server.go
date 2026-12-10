@@ -271,6 +271,7 @@ func (s *Server) cmd(ctx context.Context) (*exec.Cmd, error) {
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
+	platformCoreEnv(cmd)
 
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {

@@ -890,6 +890,7 @@ type ListModelResponse struct {
 	Digest       string             `json:"digest"`
 	Details      ModelDetails       `json:"details,omitempty"`
 	Capabilities []model.Capability `json:"capabilities,omitempty"`
+	NPUReady     bool               `json:"npu_ready,omitempty"`
 }
 
 // ProcessModelResponse is a single model description in [ProcessResponse].

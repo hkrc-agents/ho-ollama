@@ -1,0 +1,24 @@
+diff --git a/api/types.go b/api/types.go
+index 0a34ac90..550623df 100644
+--- a/api/types.go
++++ b/api/types.go
+@@ -890,6 +890,7 @@ type ListModelResponse struct {
+ 	Digest       string             `json:"digest"`
+ 	Details      ModelDetails       `json:"details,omitempty"`
+ 	Capabilities []model.Capability `json:"capabilities,omitempty"`
++	NPUReady     bool               `json:"npu_ready,omitempty"`
+ }
+ 
+ // ProcessModelResponse is a single model description in [ProcessResponse].
+diff --git a/server/model_list.go b/server/model_list.go
+index 9976b4b6..68b6e699 100644
+--- a/server/model_list.go
++++ b/server/model_list.go
+@@ -203,6 +203,7 @@ func describeModelFromManifest(name model.Name, mf *manifest.Manifest, runner st
+ 	summary.Capabilities = m.publicCapabilities()
+ 
+ 	if m.ModelPath != "" && m.isGGUF() {
++		summary.NPUReady = isKirinNPUCacheReadyForGGUF(m.ModelPath)
+ 		if summary.Details.ContextLength == 0 {
+ 			summary.Details.ContextLength = int(m.metadata.Int("context_length"))
+ 		}

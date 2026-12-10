@@ -12,6 +12,7 @@ import { useCloudStatus } from "@/hooks/useCloudStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { getModelUpstreamInfo } from "@/api";
 import { ArrowDownTrayIcon } from "@heroicons/react/24/outline";
+import { BoltIcon } from "@heroicons/react/24/solid";
 
 const stalenessCheckCache = new Map<string, number>();
 
@@ -99,10 +100,11 @@ export const ModelPicker = forwardRef<
     if (isOpen) {
       searchInputRef.current?.focus();
       modelListRef.current?.scrollToSelectedModel();
+      void queryClient.invalidateQueries({ queryKey: ["models"] });
     } else {
       setSearchQuery("");
     }
-  }, [isOpen]);
+  }, [isOpen, queryClient]);
 
   // When searching, scroll to top of list
   useEffect(() => {
@@ -336,6 +338,17 @@ export const ModelList = forwardRef(function ModelList(
                       className="h-4 w-4 text-neutral-500 dark:text-neutral-400"
                       strokeWidth={1.75}
                     />
+                  )}
+                {model.digest !== undefined &&
+                  !model.isCloud() &&
+                  model.npu_ready && (
+                    <span
+                      title="Kirin NPU accelerated"
+                      aria-label="Kirin NPU accelerated"
+                      className="inline-flex items-center shrink-0"
+                    >
+                      <BoltIcon className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                    </span>
                   )}
               </button>
             </div>

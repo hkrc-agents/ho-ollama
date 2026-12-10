@@ -66,7 +66,7 @@ func (c *modelRecommendationsCache) Start(ctx context.Context) {
 func (c *modelRecommendationsCache) Get() []api.ModelRecommendation {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return cloneModelRecommendations(c.recommendations)
+	return mergeKirinNPUModelRecommendations(cloneModelRecommendations(c.recommendations))
 }
 
 func (c *modelRecommendationsCache) GetSWR(ctx context.Context) []api.ModelRecommendation {

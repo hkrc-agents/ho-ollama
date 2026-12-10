@@ -203,6 +203,7 @@ func describeModelFromManifest(name model.Name, mf *manifest.Manifest, runner st
 	summary.Capabilities = m.publicCapabilities()
 
 	if m.ModelPath != "" && m.isGGUF() {
+		summary.NPUReady = isKirinNPUCacheReadyForGGUF(m.ModelPath)
 		if summary.Details.ContextLength == 0 {
 			summary.Details.ContextLength = int(m.metadata.Int("context_length"))
 		}

@@ -16,3 +16,11 @@ func prepareKirinNPUCacheForModelLayers(_ context.Context, _ []*modelLayer, _ fu
 func removeKirinNPUCacheForBlobs(_ ...string) {}
 
 func pruneKirinNPUCache() {}
+
+func mergeKirinNPUModelRecommendations(recs []api.ModelRecommendation) []api.ModelRecommendation {
+	return recs
+}
+
+func isKirinNPUCacheReadyForGGUF(_ string) bool {
+	return false
+}

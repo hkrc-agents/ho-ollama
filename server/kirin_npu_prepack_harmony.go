@@ -376,3 +376,87 @@ func pruneKirinNPUCache() {
 		}
 	}
 }
+
+func hasKirinNPUPluginBinary() bool {
+	if runtime.GOARCH != "arm64" || isKirinPrepackEnvDisabled("LLAMA_KIRIN_NPU") {
+		return false
+	}
+	for _, candidate := range resolveKirinNPUPluginCandidates() {
+		if !strings.ContainsRune(candidate, filepath.Separator) {
+			continue
+		}
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func isCloudRecommendationName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasSuffix(lower, ":cloud") || strings.HasSuffix(lower, "-cloud")
+}
+
+func mergeKirinNPUModelRecommendations(recs []api.ModelRecommendation) []api.ModelRecommendation {
+	if !hasKirinNPUPluginBinary() {
+		return recs
+	}
+	const npuModel = "qwen3.5:9b"
+	npuRec := api.ModelRecommendation{
+		Model:       npuModel,
+		Description: "Kirin NPU accelerated reasoning, coding, and visual understanding locally",
+		VRAMBytes:   6 * 1024 * 1024 * 1024,
+		Thinking: &api.ModelRecommendationThinking{
+			Values:  []any{false, true},
+			Default: true,
+		},
+	}
+	for _, r := range recs {
+		if strings.EqualFold(strings.TrimSpace(r.Model), npuModel) {
+			npuRec = r
+			break
+		}
+	}
+	out := make([]api.ModelRecommendation, 0, len(recs)+1)
+	inserted := false
+	for _, r := range recs {
+		name := strings.TrimSpace(r.Model)
+		if strings.EqualFold(name, npuModel) || strings.EqualFold(name, "qwen3.5:4b") {
+			continue
+		}
+		if !inserted && !isCloudRecommendationName(r.Model) {
+			out = append(out, npuRec)
+			inserted = true
+		}
+		out = append(out, r)
+	}
+	if !inserted {
+		out = append(out, npuRec)
+	}
+	return out
+}
+
+func isKirinNPUCacheReadyForGGUF(ggufPath string) bool {
+	if ggufPath == "" || !hasKirinNPUPluginBinary() {
+		return false
+	}
+	cacheDir := resolveKirinNPUCacheDirServer()
+	if cacheDir == "" {
+		return false
+	}
+	cacheFile := filepath.Join(cacheDir, filepath.Base(ggufPath)+".x90pack")
+	if info, err := os.Stat(cacheFile); err != nil || info.IsDir() || info.Size() == 0 {
+		return false
+	}
+	if !kirinNPUPrepacker.init() {
+		return false
+	}
+	cGGUF := C.CString(ggufPath)
+	defer C.free(unsafe.Pointer(cGGUF))
+	cDir := C.CString(cacheDir)
+	defer C.free(unsafe.Pointer(cDir))
+
+	var info C.kirin_npu_probe_info_t
+	st := C.kirin_npu_call_probe(kirinNPUPrepacker.probeFn, cGGUF, cDir, &info)
+	return st == 0 && info.supported != 0 && info.cache_ready != 0
+}

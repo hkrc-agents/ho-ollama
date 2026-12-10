@@ -19,8 +19,26 @@ export function recommendDefaultModel(totalVRAM: number): string {
   return "gpt-oss:20b";
 }
 
+function normalizeModelName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "";
+  return trimmed.includes(":") ? trimmed : `${trimmed}:latest`;
+}
+
+function matchesModelName(a?: string, b?: string): boolean {
+  if (!a || !b) return false;
+  return a === b || normalizeModelName(a) === normalizeModelName(b);
+}
+
+function isHarmonyPlatform(): boolean {
+  return typeof window !== "undefined" && window.OLLAMA_PLATFORM === "harmonyos";
+}
+
 export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
+  const isHarmony = isHarmonyPlatform();
   const { settings, setSettings } = useSettings();
+  const { data: allAvailableModels = [], isLoading: isAllModelsLoading } =
+    useModels("");
   const { data: models = [], isLoading } = useModels(searchQuery || "");
   const { cloudDisabled } = useCloudStatus();
   const { data: chatData, isLoading: isChatLoading } = useChat(
@@ -86,8 +104,21 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
       );
     }
 
+    const matchedModel =
+      models.find((m) => matchesModelName(m.model, settings.selectedModel)) ||
+      allAvailableModels.find((m) =>
+        matchesModelName(m.model, settings.selectedModel),
+      );
+
+    if (matchedModel) {
+      return matchedModel;
+    }
+
+    if (isHarmony && !isAllModelsLoading) {
+      return null;
+    }
+
     return (
-      models.find((m) => m.model === settings.selectedModel) ||
       (settings.selectedModel &&
         new Model({
           model: settings.selectedModel,
@@ -98,6 +129,9 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
     );
   }, [
     models,
+    allAvailableModels,
+    isAllModelsLoading,
+    isHarmony,
     settings.selectedModel,
     cloudDisabled,
     recommendedModel,
@@ -127,10 +161,38 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
     settings.selectedModel,
   ]);
 
+  // On HarmonyOS, clear persisted SelectedModel if it no longer exists in
+  // local or recommended models (e.g. after deleting a model), so chat never
+  // keeps a deleted ghost model selected.
+  useEffect(() => {
+    if (!isHarmony || isAllModelsLoading || !settings.selectedModel) {
+      return;
+    }
+    const exists = allAvailableModels.some((m) =>
+      matchesModelName(m.model, settings.selectedModel),
+    );
+    if (!exists) {
+      const fallbackLocal = allAvailableModels.find(
+        (m) => m.digest && !m.isCloud(),
+      );
+      setSettings({ SelectedModel: fallbackLocal?.model ?? "" });
+    }
+  }, [
+    isHarmony,
+    isAllModelsLoading,
+    allAvailableModels,
+    settings.selectedModel,
+    setSettings,
+  ]);
+
   // Set model from chat history when chat data loads
   useEffect(() => {
     // Only run this effect if we have a valid currentChatId
     if (!currentChatId || currentChatId === "new") {
+      return;
+    }
+
+    if (isHarmony && isAllModelsLoading) {
       return;
     }
 
@@ -144,8 +206,13 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
       for (const message of messages) {
         if (message.model) {
           const chatModelName = message.model;
+          const chatModelAvailable =
+            !isHarmony ||
+            allAvailableModels.some((m) =>
+              matchesModelName(m.model, chatModelName),
+            );
 
-          if (chatModelName !== settings.selectedModel) {
+          if (chatModelAvailable && !matchesModelName(chatModelName, settings.selectedModel)) {
             setSettings({ SelectedModel: chatModelName });
           }
 
@@ -161,6 +228,9 @@ export function useSelectedModel(currentChatId?: string, searchQuery?: string) {
     currentChatId,
     chatData,
     isChatLoading,
+    isHarmony,
+    isAllModelsLoading,
+    allAvailableModels,
     settings.selectedModel,
     setSettings,
   ]);

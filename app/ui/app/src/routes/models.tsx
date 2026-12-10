@@ -1,16 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { BoltIcon } from "@heroicons/react/24/solid";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/AppSidebar";
 import { SidebarLayout } from "@/components/layout/layout";
 import { Button } from "@/components/ui/button";
+import { useSettings } from "@/hooks/useSettings";
 import { downloadModel } from "@/lib/model-download";
 import { importGGUF } from "@/lib/model-import";
 import { HarmonyModelExport } from "@/lib/model-export";
 
+function normalizeModelName(name: string) {
+  const trimmed = name.trim();
+  if (!trimmed) return "";
+  return trimmed.includes(":") ? trimmed : `${trimmed}:latest`;
+}
+
 interface ModelEntry {
   name: string;
   size: number;
+  npu_ready?: boolean;
   details?: { parameter_size?: string; quantization_level?: string };
 }
 interface DownloadEntry {
@@ -36,6 +45,8 @@ export function requireHarmonyModelsRoute() {
 }
 export const Route = createFileRoute("/models")({ beforeLoad: requireHarmonyModelsRoute, component: ModelsPage });
 export function ModelsPage() {
+  const queryClient = useQueryClient();
+  const { settings, setSettings } = useSettings();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -56,9 +67,19 @@ export function ModelsPage() {
   async function action(name: string, operation: "load" | "unload" | "delete") {
     setBusy(name); setError("");
     try {
-      if (operation === "delete") await call("/api/delete", { model: name }, "DELETE");
-      else await call("/api/generate", { model: name, prompt: "", stream: false,
-        keep_alive: operation === "load" ? "5m" : 0 });
+      if (operation === "delete") {
+        await call("/api/delete", { model: name }, "DELETE");
+        if (
+          settings.selectedModel &&
+          normalizeModelName(settings.selectedModel) === normalizeModelName(name)
+        ) {
+          await setSettings({ SelectedModel: "" });
+        }
+        await queryClient.invalidateQueries({ queryKey: ["models"] });
+      } else {
+        await call("/api/generate", { model: name, prompt: "", stream: false,
+          keep_alive: operation === "load" ? "5m" : 0 });
+      }
       setConfirm("");
       await query.refetch();
     } catch (e) { setError(String(e)); }
@@ -83,6 +104,7 @@ export function ModelsPage() {
       else { setError(String(e)); setDownloadStatus("Download failed"); }
     } finally {
       download.current = null; setBusy(""); await query.refetch();
+      await queryClient.invalidateQueries({ queryKey: ["models"] });
     }
   }
   async function forget(name: string) {
@@ -104,7 +126,10 @@ export function ModelsPage() {
     } catch (e) {
       setError(String(e));
       setImportStatus("Import not confirmed. Check import records and the model list before retrying; cancellation does not roll back a model already created by Ollama.");
-    } finally { download.current = null; setBusy(""); await query.refetch(); }
+    } finally {
+      download.current = null; setBusy(""); await query.refetch();
+      await queryClient.invalidateQueries({ queryKey: ["models"] });
+    }
   }
   async function reconcileImport(name: string) {
     setBusy("reconcile"); setError("");
@@ -200,7 +225,18 @@ export function ModelsPage() {
       {query.data?.models.length === 0 && <p>No downloaded models. Download one above or use the original Ollama CLI through HDC to import a model.</p>}
       {query.data?.models.map(model => <section key={model.name}
         className="rounded-xl border border-neutral-200 dark:border-neutral-700 p-4 space-y-3">
-        <h2 className="text-base font-medium dark:text-white">{model.name}</h2>
+        <h2 className="text-base font-medium dark:text-white flex items-center gap-1.5">
+          <span>{model.name}</span>
+          {model.npu_ready && (
+            <span
+              title="Kirin NPU accelerated"
+              aria-label={"Kirin NPU accelerated " + model.name}
+              className="inline-flex items-center"
+            >
+              <BoltIcon className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+            </span>
+          )}
+        </h2>
         <p className="text-sm text-neutral-500">
           {(model.size / 1024 / 1024).toFixed(1)} MiB · {model.details?.parameter_size || "Unknown parameters"} · {model.details?.quantization_level || "Unknown quantization"}
         </p>

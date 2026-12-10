@@ -2220,7 +2220,13 @@ func generate(cmd *cobra.Command, opts runOptions) error {
 	return nil
 }
 
-func RunServer(_ *cobra.Command, _ []string) error {
+func RunServer(cmd *cobra.Command, _ []string) error {
+	if handled, err := handleHarmonyDirectServe(cmd.Context()); err != nil {
+		return err
+	} else if handled {
+		return nil
+	}
+
 	if err := initializeKeypair(); err != nil {
 		return err
 	}
@@ -2697,6 +2703,9 @@ func NewCLI() *cobra.Command {
 		Use:    "runner",
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkHarmonyInternalSubcommand("runner"); err != nil {
+				return err
+			}
 			return mlxrunner.Execute(os.Args[2:])
 		},
 		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
@@ -2710,6 +2719,9 @@ func NewCLI() *cobra.Command {
 		Use:    "gpu-discover",
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkHarmonyInternalSubcommand("gpu-discover"); err != nil {
+				return err
+			}
 			return discover.RunNativeProbeCommand(cmd.Context(), gpuDiscoverLibDirs, os.Stdout)
 		},
 	}

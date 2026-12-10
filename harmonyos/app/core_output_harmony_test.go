@@ -273,3 +273,29 @@ func TestCorePipeProofIdentityAddressAndDenial(t *testing.T) {
 		t.Fatal("health failed")
 	}
 }
+
+func TestPlatformCoreEnv(t *testing.T) {
+	serveCmd := commandContext(context.Background(), "/data/service/hnp/ollama.org/ollama_1.0/bin/ollama", "serve")
+	serveCmd.Env = []string{"FOO=bar", harmonyManagedServeEnv + "=0"}
+	platformCoreEnv(serveCmd)
+	found := 0
+	for _, entry := range serveCmd.Env {
+		if entry == harmonyManagedServeEnv+"=1" {
+			found++
+		} else if strings.HasPrefix(entry, harmonyManagedServeEnv+"=") {
+			t.Fatalf("unexpected stale env entry: %q", entry)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("expected exactly one %s=1 entry, got %v", harmonyManagedServeEnv, serveCmd.Env)
+	}
+
+	otherCmd := commandContext(context.Background(), "/data/service/hnp/ollama.org/ollama_1.0/bin/ollama", "list")
+	otherCmd.Env = []string{"FOO=bar"}
+	platformCoreEnv(otherCmd)
+	for _, entry := range otherCmd.Env {
+		if strings.HasPrefix(entry, harmonyManagedServeEnv+"=") {
+			t.Fatalf("non-serve command must not receive %s: %v", harmonyManagedServeEnv, otherCmd.Env)
+		}
+	}
+}
